@@ -239,7 +239,9 @@ def dbg():
     f = request.files["file"]; p = "/tmp/dbg_" + uuid.uuid4().hex[:5] + ".jpg"; f.save(p)
     res = {"ver": subprocess.run(["tesseract", "--version"], capture_output=True).stderr.decode()[:200] + subprocess.run(["tesseract", "--version"], capture_output=True).stdout.decode()[:200],
            "langs": subprocess.run(["tesseract", "--list-langs"], capture_output=True).stdout.decode()}
-    for l in ["ara", "ara+eng", "eng"]:
-        r = subprocess.run(["tesseract", p, "stdout", "-l", l, "--psm", "3"], capture_output=True, timeout=120)
-        res[l] = [r.returncode, r.stdout.decode()[:200], r.stderr.decode()[:300]]
+    from PIL import Image
+    q = p + ".png"; Image.open(p).convert("L").save(q, dpi=(200, 200))
+    for name, f, extra in [("jpg_psm3", p, ["--psm", "3"]), ("png_psm3", q, ["--psm", "3"]), ("png_psm6", q, ["--psm", "6"]), ("png_psm4", q, ["--psm", "4"]), ("png_psm11", q, ["--psm", "11"]), ("png_psm3_nodawg", q, ["--psm", "3", "-c", "load_system_dawg=0", "-c", "load_freq_dawg=0"]), ("png_psm7", q, ["--psm", "7"])]:
+        r = subprocess.run(["tesseract", f, "stdout", "-l", "ara"] + extra, capture_output=True, timeout=120)
+        res[name] = [r.returncode, r.stdout.decode()[:120], r.stderr.decode()[:120]]
     os.remove(p); return jsonify(res)
