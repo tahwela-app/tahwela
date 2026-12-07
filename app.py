@@ -13,6 +13,9 @@ ERR = {
  "notables": ("لم أجد جداول في هذا الملف. قد يكون ممسوحاً ضوئياً (صورة)", "No tables found. The PDF may be a scan (image)"),
  "ocrempty": ("لم أستطع قراءة أي نص في هذا الملف. جرّب صورة أوضح", "No readable text found. Try a clearer scan or photo"),
  "toomany": ("الملف الممسوح أكثر من 5 صفحات. قسّمه إلى أجزاء أصغر", "Scanned file has more than 5 pages. Please split it"),
+ "range": ("أرقام الصفحات غير صحيحة. مثال: من 2 إلى 5", "Invalid page range. Example: from 2 to 5"),
+ "need2": ("اختر ملفين PDF على الأقل", "Choose at least two PDF files"),
+ "toomany40": ("الملف أكثر من 40 صفحة. قسّمه أولاً", "More than 40 pages. Please split it first"),
  "scan": ("هذا الملف ممسوح ضوئياً (صور) ولا يحتوي نصاً، لا يمكن تحويله بدقة", "This PDF looks scanned (images only, no text); it cannot be converted accurately"),
 }
 def err(code, status=400):
@@ -175,16 +178,90 @@ def do_compress(src, out):
             im.convert("RGB").save(out, "JPEG", quality=70, optimize=True)
             if os.path.getsize(out) >= os.path.getsize(src): shutil.copy(src, out)
 
+
+def do_pdf2ppt(src, out):
+    import pymupdf, io
+    from pptx import Presentation
+    from pptx.util import Inches
+    doc = pymupdf.open(src)
+    if len(doc) > 40: raise ValueError("toomany40")
+    prs = Presentation(); W = 13.333
+    first = doc[0].rect; prs.slide_width = Inches(W); prs.slide_height = Inches(W * first.height / first.width)
+    for page in doc:
+        pix = page.get_pixmap(dpi=130)
+        buf = io.BytesIO(pix.tobytes("jpg", jpg_quality=82)); del pix
+        sl = prs.slides.add_slide(prs.slide_layouts[6])
+        sl.shapes.add_picture(buf, 0, 0, width=prs.slide_width, height=prs.slide_height)
+    prs.save(out)
+
+def do_ppt2pdf(src, out): do_word2pdf(src, out)
+
+def parse_range(frm, to, n):
+    try: a = int(frm); b = int(to)
+    except Exception: raise ValueError("range")
+    if a < 1 or b < a or a > n: raise ValueError("range")
+    return a, min(b, n)
+
+def send_out(out, oe, base, src_size, suffix=""):
+    data = io.BytesIO(open(out, "rb").read())
+    resp = send_file(data, mimetype=MIME[oe], as_attachment=True, download_name=base + suffix + "." + oe)
+    resp.headers["X-Orig-Size"] = str(src_size); resp.headers["X-New-Size"] = str(os.path.getsize(out))
+    resp.headers["Access-Control-Expose-Headers"] = "X-Orig-Size, X-New-Size, Content-Disposition"
+    return resp
+
+@app.post("/api/convert/merge")
+def merge_pdfs():
+    import pymupdf
+    fs = [f for f in request.files.getlist("file") if f and f.filename]
+    if not fs: return err("nofile")
+    if any(not f.filename.lower().endswith(".pdf") for f in fs): return err("badtype")
+    if len(fs) < 2: return err("need2")
+    wd = tempfile.mkdtemp(prefix="tw_")
+    try:
+        res = pymupdf.open(); total = 0
+        for i, f in enumerate(fs):
+            p = os.path.join(wd, f"m{i}.pdf"); f.save(p); total += os.path.getsize(p)
+            try:
+                d = pymupdf.open(p); res.insert_pdf(d); d.close()
+            except Exception:
+                return err("fail", 422)
+        out = os.path.join(wd, "out.pdf"); res.save(out, garbage=3, deflate=True)
+        return send_out(out, "pdf", "merged", total)
+    finally:
+        shutil.rmtree(wd, ignore_errors=True)
+
+@app.post("/api/convert/split")
+def split_pdf():
+    import pymupdf
+    f = request.files.get("file")
+    if not f or not f.filename: return err("nofile")
+    if not f.filename.lower().endswith(".pdf"): return err("badtype")
+    wd = tempfile.mkdtemp(prefix="tw_")
+    try:
+        p = os.path.join(wd, "in.pdf"); f.save(p)
+        try: d = pymupdf.open(p)
+        except Exception: return err("fail", 422)
+        try: a, b = parse_range(request.form.get("from"), request.form.get("to"), len(d))
+        except ValueError: return err("range", 422)
+        res = pymupdf.open(); res.insert_pdf(d, from_page=a - 1, to_page=b - 1)
+        out = os.path.join(wd, "out.pdf"); res.save(out, garbage=3, deflate=True)
+        base = os.path.splitext(secure_filename(f.filename) or "file")[0]
+        return send_out(out, "pdf", base, os.path.getsize(p), f"-pages-{a}-{b}")
+    finally:
+        shutil.rmtree(wd, ignore_errors=True)
+
 TOOLS = {
  "pdf-to-word":  (["pdf"], "docx", do_pdf2word),
  "word-to-pdf":  (["docx", "doc"], "pdf", do_word2pdf),
  "pdf-to-excel": (["pdf"], "xlsx", do_pdf2excel),
  "excel-to-pdf": (["xlsx", "xls"], "pdf", do_excel2pdf),
+ "ppt-to-pdf": (["pptx", "ppt"], "pdf", do_ppt2pdf),
+ "pdf-to-ppt": (["pdf"], "pptx", do_pdf2ppt),
  "image-to-word": (["jpg", "jpeg", "png"], "docx", ocr_to_docx),
  "image-to-excel": (["jpg", "jpeg", "png"], "xlsx", ocr_to_xlsx),
  "compress":     (["pdf", "jpg", "jpeg", "png"], None, do_compress),
 }
-MIME = {"pdf":"application/pdf","docx":"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+MIME = {"pptx":"application/vnd.openxmlformats-officedocument.presentationml.presentation","pdf":"application/pdf","docx":"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "xlsx":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","jpg":"image/jpeg","jpeg":"image/jpeg","png":"image/png"}
 
 @app.post("/api/convert/<tool>")
