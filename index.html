@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tahwela | تحويلة</title>
+<style>
+:root{--g:#0e7c66;--g2:#e8f5f1;--t:#1b2a28;--m:#6b7b78}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,"Noto Sans Arabic",sans-serif;color:var(--t);background:#f6faf9}
+header{display:flex;justify-content:space-between;align-items:center;padding:14px 20px;background:#fff;border-bottom:1px solid #dfe9e6}
+.logo{font-weight:800;font-size:22px;color:var(--g)}
+button.lang{border:1px solid var(--g);background:#fff;color:var(--g);border-radius:20px;padding:6px 16px;font-size:15px;cursor:pointer}
+.hero{text-align:center;padding:30px 16px 10px}
+.hero h1{margin:0 0 8px;font-size:28px}.hero p{margin:0;color:var(--m)}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:18px 12px}
+.tab{border:1px solid #cfe0db;background:#fff;border-radius:12px;padding:10px 14px;font-size:15px;cursor:pointer}
+.tab.on{background:var(--g);color:#fff;border-color:var(--g)}
+.card{max-width:560px;margin:6px auto 20px;background:#fff;border:1px solid #dfe9e6;border-radius:16px;padding:22px;box-shadow:0 2px 12px #0001}
+.drop{display:block;border:2px dashed #9cc7bc;background:var(--g2);border-radius:14px;padding:30px 12px;text-align:center;cursor:pointer}
+.drop.over{background:#d3ece4}
+.drop b{display:block;margin-bottom:6px}.hint{color:var(--m);font-size:13px}
+#fname{margin:12px 0;font-weight:600;word-break:break-all}
+.go{width:100%;border:0;background:var(--g);color:#fff;font-size:17px;padding:13px;border-radius:12px;cursor:pointer;margin-top:6px}
+.go:disabled{opacity:.5;cursor:default}
+#msg{margin-top:14px;text-align:center}.bad{color:#b3261e}.ok{color:var(--g)}
+a.dl{display:inline-block;margin-top:8px;background:#0b5e4d;color:#fff;padding:11px 22px;border-radius:10px;text-decoration:none;font-weight:700}
+.ad{max-width:560px;margin:0 auto 20px;min-height:0}
+footer{text-align:center;color:var(--m);font-size:13px;padding:20px}
+.spin{display:inline-block;width:16px;height:16px;border:3px solid #bcdcd3;border-top-color:var(--g);border-radius:50%;animation:s 1s linear infinite;vertical-align:middle;margin-inline-end:8px}
+@keyframes s{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header><div class="logo">تحويلة · Tahwela</div><button class="lang" id="lb"></button></header>
+<div class="hero"><h1 id="h1"></h1><p id="sub"></p></div>
+<div class="tabs" id="tabs"></div>
+<div class="card">
+ <label class="drop" id="drop"><b id="dt"></b><span class="hint" id="dh"></span>
+  <input type="file" id="file" hidden></label>
+ <div id="fname"></div>
+ <button class="go" id="go" disabled></button>
+ <div id="msg"></div>
+</div>
+<div class="ad" id="ad-slot"><!-- ad slot (later) --></div>
+<footer id="ft"></footer>
+<script>
+const T={
+ ar:{h1:"حوّل ملفاتك بسهولة",sub:"مجاني. بدون تسجيل. ملفاتك تُحذف بعد التحويل.",drop:"اضغط لاختيار ملف أو اسحبه هنا",go:"حوّل الآن",busy:"جارٍ التحويل...",done:"تم! ",dl:"تحميل الملف",ft:"الحد الأقصى 30 ميجا. تُحذف الملفات فور انتهاء التحويل.",lb:"English",
+  saved:"قبل: {a} · بعد: {b}",none:"الحجم لم يتغير (الملف مضغوط أصلاً)",net:"حدث خطأ في الاتصال",
+  tools:{"pdf-to-word":"PDF إلى Word","word-to-pdf":"Word إلى PDF","pdf-to-excel":"PDF إلى Excel","excel-to-pdf":"Excel إلى PDF","compress":"ضغط الملفات"},
+  hint:{"pdf-to-word":"ملف PDF","word-to-pdf":"ملف DOCX أو DOC","pdf-to-excel":"ملف PDF يحتوي جداول","excel-to-pdf":"ملف XLSX أو XLS","compress":"PDF أو JPG أو PNG"}},
+ en:{h1:"Convert your files easily",sub:"Free. No sign-up. Files are deleted after conversion.",drop:"Tap to choose a file or drag it here",go:"Convert",busy:"Converting...",done:"Done! ",dl:"Download file",ft:"Max 30 MB. Files are deleted right after conversion.",lb:"العربية",
+  saved:"Before: {a} · After: {b}",none:"Size did not change (already compressed)",net:"Connection error",
+  tools:{"pdf-to-word":"PDF to Word","word-to-pdf":"Word to PDF","pdf-to-excel":"PDF to Excel","excel-to-pdf":"Excel to PDF","compress":"Compress"},
+  hint:{"pdf-to-word":"PDF file","word-to-pdf":"DOCX or DOC file","pdf-to-excel":"PDF with tables","excel-to-pdf":"XLSX or XLS file","compress":"PDF, JPG or PNG"}}};
+const ACC={"pdf-to-word":".pdf","word-to-pdf":".docx,.doc","pdf-to-excel":".pdf","excel-to-pdf":".xlsx,.xls","compress":".pdf,.jpg,.jpeg,.png"};
+let L=localStorage.tw||((navigator.language||"").startsWith("ar")?"ar":"en"),tool="pdf-to-word",file=null;
+const $=i=>document.getElementById(i);
+function kb(n){return n>1048576?(n/1048576).toFixed(2)+" MB":Math.round(n/1024)+" KB"}
+function render(){const t=T[L];document.documentElement.lang=L;document.documentElement.dir=L=="ar"?"rtl":"ltr";
+ $("h1").textContent=t.h1;$("sub").textContent=t.sub;$("dt").textContent=t.drop;$("go").textContent=t.go;$("ft").textContent=t.ft;$("lb").textContent=t.lb;
+ $("dh").textContent=t.hint[tool];$("file").accept=ACC[tool];
+ $("tabs").innerHTML="";for(const k in t.tools){const b=document.createElement("button");b.className="tab"+(k==tool?" on":"");b.textContent=t.tools[k];b.onclick=()=>{tool=k;file=null;$("fname").textContent="";$("msg").innerHTML="";$("go").disabled=true;$("file").value="";render()};$("tabs").appendChild(b)}}
+$("lb").onclick=()=>{L=L=="ar"?"en":"ar";localStorage.tw=L;render()};
+function pick(f){file=f;$("fname").textContent=f?f.name:"";$("go").disabled=!f;$("msg").innerHTML=""}
+$("file").onchange=e=>pick(e.target.files[0]);
+const d=$("drop");d.ondragover=e=>{e.preventDefault();d.classList.add("over")};d.ondragleave=()=>d.classList.remove("over");
+d.ondrop=e=>{e.preventDefault();d.classList.remove("over");pick(e.dataTransfer.files[0])};
+$("go").onclick=async()=>{const t=T[L];$("go").disabled=true;$("msg").innerHTML='<span class="spin"></span>'+t.busy;
+ try{const fd=new FormData();fd.append("file",file);const r=await fetch("/api/convert/"+tool,{method:"POST",body:fd});
+  if(!r.ok){let j={};try{j=await r.json()}catch(e){}$("msg").innerHTML='<span class="bad">'+(j[L]||t.net)+'</span>';$("go").disabled=false;return}
+  const blob=await r.blob();const cd=r.headers.get("Content-Disposition")||"";const m=/filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(cd);const name=m?decodeURIComponent(m[1]):"file";
+  const url=URL.createObjectURL(blob);let extra="";
+  if(tool=="compress"){const a=+r.headers.get("X-Orig-Size"),b=+r.headers.get("X-New-Size");extra="<div class='hint'>"+(b<a?t.saved.replace("{a}",kb(a)).replace("{b}",kb(b)):t.none)+"</div>"}
+  $("msg").innerHTML='<div class="ok">'+t.done+'</div>'+extra+'<a class="dl" id="dla" href="'+url+'" download="'+name.replace(/"/g,"")+'">'+t.dl+'</a>';
+  $("go").disabled=false}catch(e){$("msg").innerHTML='<span class="bad">'+t.net+'</span>';$("go").disabled=false}};
+render();
+</script>
+</body></html>
