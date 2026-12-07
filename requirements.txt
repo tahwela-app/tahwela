@@ -6,3 +6,4 @@ openpyxl
 pymupdf
 pillow
 python-docx
+python-pptx
