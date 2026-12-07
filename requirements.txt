@@ -7,3 +7,6 @@ pymupdf
 pillow
 python-docx
 python-pptx
+gradio_client
+trimesh
+numpy
