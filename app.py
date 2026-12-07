@@ -12,7 +12,7 @@ ERR = {
  "fail": ("تعذّر تحويل هذا الملف", "Could not convert this file"),
  "notables": ("لم أجد جداول في هذا الملف. قد يكون ممسوحاً ضوئياً (صورة)", "No tables found. The PDF may be a scan (image)"),
  "ocrempty": ("لم أستطع قراءة أي نص في هذا الملف. جرّب صورة أوضح", "No readable text found. Try a clearer scan or photo"),
- "toomany": ("الملف الممسوح أكثر من 12 صفحة. قسّمه إلى أجزاء أصغر", "Scanned file has more than 12 pages. Please split it"),
+ "toomany": ("الملف الممسوح أكثر من 5 صفحات. قسّمه إلى أجزاء أصغر", "Scanned file has more than 5 pages. Please split it"),
  "scan": ("هذا الملف ممسوح ضوئياً (صور) ولا يحتوي نصاً، لا يمكن تحويله بدقة", "This PDF looks scanned (images only, no text); it cannot be converted accurately"),
 }
 def err(code, status=400):
@@ -33,7 +33,7 @@ def pdf_has_text(path):
     n = sum(len(p.get_text().strip()) for p in d)
     return n > 20
 
-OCR_MAX_PAGES = 12
+OCR_MAX_PAGES = 5
 OCR_LOCK = "/tmp/tahwela_ocr.lock"
 ARABIC_RE = re.compile(r"[\u0600-\u06FF]")
 LATIN_RE = re.compile(r"[A-Za-z]")
@@ -48,13 +48,13 @@ def ocr_pages(src):
         doc = pymupdf.open(src)
         if len(doc) > OCR_MAX_PAGES: raise ValueError("toomany")
         for i, page in enumerate(doc, 1):
-            pix = page.get_pixmap(dpi=200, colorspace=pymupdf.csGRAY)
+            pix = page.get_pixmap(dpi=150, colorspace=pymupdf.csGRAY)
             p = os.path.join(d, f"pg{i}.png"); pix.save(p); del pix
             yield i, p
             os.remove(p)
     else:
         im = ImageOps.exif_transpose(Image.open(src)).convert("L")
-        if max(im.size) > 3000: im.thumbnail((3000, 3000))
+        if max(im.size) > 2200: im.thumbnail((2200, 2200))
         p = os.path.join(d, "pg1.png"); im.save(p); del im
         yield 1, p
 
