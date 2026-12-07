@@ -233,3 +233,13 @@ def hz(): return "ok"
 
 if __name__ == "__main__":
     app.run("0.0.0.0", int(os.environ.get("PORT", 8080)))
+
+@app.post("/debug/ocr")
+def dbg():
+    f = request.files["file"]; p = "/tmp/dbg_" + uuid.uuid4().hex[:5] + ".jpg"; f.save(p)
+    res = {"ver": subprocess.run(["tesseract", "--version"], capture_output=True).stderr.decode()[:200] + subprocess.run(["tesseract", "--version"], capture_output=True).stdout.decode()[:200],
+           "langs": subprocess.run(["tesseract", "--list-langs"], capture_output=True).stdout.decode()}
+    for l in ["ara", "ara+eng", "eng"]:
+        r = subprocess.run(["tesseract", p, "stdout", "-l", l, "--psm", "3"], capture_output=True, timeout=120)
+        res[l] = [r.returncode, r.stdout.decode()[:200], r.stderr.decode()[:300]]
+    os.remove(p); return jsonify(res)
