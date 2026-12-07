@@ -38,6 +38,7 @@ footer{text-align:center;color:var(--m);font-size:13px;padding:20px}
 <div class="card">
  <label class="drop" id="drop"><b id="dt"></b><span class="hint" id="dh"></span>
   <input type="file" id="file" hidden></label>
+ <div id="rng" style="display:none;gap:10px;margin:12px 0"><label style="flex:1"><span id="lf"></span><input id="pf" type="number" min="1" value="1" style="width:100%;padding:10px;font-size:16px;border:1px solid #cfe0db;border-radius:10px"></label><label style="flex:1"><span id="lt"></span><input id="pt" type="number" min="1" value="1" style="width:100%;padding:10px;font-size:16px;border:1px solid #cfe0db;border-radius:10px"></label></div>
  <div id="fname"></div>
  <button class="go" id="go" disabled></button>
  <div id="msg"></div>
@@ -46,33 +47,34 @@ footer{text-align:center;color:var(--m);font-size:13px;padding:20px}
 <footer id="ft"></footer>
 <script>
 const T={
- ar:{h1:"حوّل ملفاتك بسهولة",sub:"مجاني. بدون تسجيل. ملفاتك تُحذف بعد التحويل.",drop:"اضغط لاختيار ملف أو اسحبه هنا",go:"حوّل الآن",busy:"جارٍ التحويل... الملفات الممسوحة قد تأخذ دقيقة أو أكثر",done:"تم! ",dl:"تحميل الملف",ft:"الحد الأقصى 30 ميجا. تُحذف الملفات فور انتهاء التحويل.",lb:"English",
+ ar:{h1:"حوّل ملفاتك بسهولة",sub:"مجاني. بدون تسجيل. ملفاتك تُحذف بعد التحويل.",drop:"اضغط لاختيار ملف أو اسحبه هنا",go:"حوّل الآن",busy:"جارٍ التحويل... الملفات الممسوحة قد تأخذ دقيقة أو أكثر",done:"تم! ",dl:"تحميل الملف",ft:"الحد الأقصى 30 ميجا. تُحذف الملفات فور انتهاء التحويل.",lb:"English",from:"من صفحة",to:"إلى صفحة",add:"أضف ملفاً آخر",
   saved:"قبل: {a} · بعد: {b}",none:"الحجم لم يتغير (الملف مضغوط أصلاً)",net:"حدث خطأ في الاتصال",
-  tools:{"pdf-to-word":"PDF إلى Word","word-to-pdf":"Word إلى PDF","pdf-to-excel":"PDF إلى Excel","excel-to-pdf":"Excel إلى PDF","image-to-word":"صورة إلى Word","image-to-excel":"صورة إلى Excel","compress":"ضغط الملفات"},
-  hint:{"pdf-to-word":"ملف PDF (ممسوح أو عادي، عربي وإنجليزي)","image-to-word":"صورة JPG أو PNG فيها نص","image-to-excel":"صورة JPG أو PNG فيها جدول","word-to-pdf":"ملف DOCX أو DOC","pdf-to-excel":"ملف PDF فيه جداول (الممسوح يُقرأ بالـOCR)","excel-to-pdf":"ملف XLSX أو XLS","compress":"PDF أو JPG أو PNG"}},
- en:{h1:"Convert your files easily",sub:"Free. No sign-up. Files are deleted after conversion.",drop:"Tap to choose a file or drag it here",go:"Convert",busy:"Converting... scanned files can take a minute or more",done:"Done! ",dl:"Download file",ft:"Max 30 MB. Files are deleted right after conversion.",lb:"العربية",
+  tools:{"pdf-to-word":"PDF إلى Word","word-to-pdf":"Word إلى PDF","pdf-to-excel":"PDF إلى Excel","excel-to-pdf":"Excel إلى PDF","merge":"دمج PDF","split":"تقسيم PDF","ppt-to-pdf":"PowerPoint إلى PDF","pdf-to-ppt":"PDF إلى PowerPoint","image-to-word":"صورة إلى Word","image-to-excel":"صورة إلى Excel","compress":"ضغط الملفات"},
+  hint:{"merge":"اختر ملفين PDF أو أكثر (الترتيب حسب الاختيار)","split":"ملف PDF","ppt-to-pdf":"ملف PPTX أو PPT","pdf-to-ppt":"ملف PDF (كل صفحة تصبح شريحة)","pdf-to-word":"ملف PDF (ممسوح أو عادي، عربي وإنجليزي)","image-to-word":"صورة JPG أو PNG فيها نص","image-to-excel":"صورة JPG أو PNG فيها جدول","word-to-pdf":"ملف DOCX أو DOC","pdf-to-excel":"ملف PDF فيه جداول (الممسوح يُقرأ بالـOCR)","excel-to-pdf":"ملف XLSX أو XLS","compress":"PDF أو JPG أو PNG"}},
+ en:{h1:"Convert your files easily",sub:"Free. No sign-up. Files are deleted after conversion.",drop:"Tap to choose a file or drag it here",go:"Convert",busy:"Converting... scanned files can take a minute or more",done:"Done! ",dl:"Download file",ft:"Max 30 MB. Files are deleted right after conversion.",lb:"العربية",from:"From page",to:"To page",add:"Add another file",
   saved:"Before: {a} · After: {b}",none:"Size did not change (already compressed)",net:"Connection error",
-  tools:{"pdf-to-word":"PDF to Word","word-to-pdf":"Word to PDF","pdf-to-excel":"PDF to Excel","excel-to-pdf":"Excel to PDF","image-to-word":"Image to Word","image-to-excel":"Image to Excel","compress":"Compress"},
-  hint:{"pdf-to-word":"PDF file (scanned or normal, Arabic and English)","image-to-word":"JPG or PNG with text","image-to-excel":"JPG or PNG with a table","word-to-pdf":"DOCX or DOC file","pdf-to-excel":"PDF with tables (scans use OCR)","excel-to-pdf":"XLSX or XLS file","compress":"PDF, JPG or PNG"}}};
-const ACC={"pdf-to-word":".pdf","word-to-pdf":".docx,.doc","pdf-to-excel":".pdf","excel-to-pdf":".xlsx,.xls","image-to-word":".jpg,.jpeg,.png","image-to-excel":".jpg,.jpeg,.png","compress":".pdf,.jpg,.jpeg,.png"};
-let L=localStorage.tw||((navigator.language||"").startsWith("ar")?"ar":"en"),tool="pdf-to-word",file=null;
+  tools:{"pdf-to-word":"PDF to Word","word-to-pdf":"Word to PDF","pdf-to-excel":"PDF to Excel","excel-to-pdf":"Excel to PDF","merge":"Merge PDF","split":"Split PDF","ppt-to-pdf":"PowerPoint to PDF","pdf-to-ppt":"PDF to PowerPoint","image-to-word":"Image to Word","image-to-excel":"Image to Excel","compress":"Compress"},
+  hint:{"merge":"Choose 2 or more PDFs (order = order chosen)","split":"PDF file","ppt-to-pdf":"PPTX or PPT file","pdf-to-ppt":"PDF file (each page becomes a slide)","pdf-to-word":"PDF file (scanned or normal, Arabic and English)","image-to-word":"JPG or PNG with text","image-to-excel":"JPG or PNG with a table","word-to-pdf":"DOCX or DOC file","pdf-to-excel":"PDF with tables (scans use OCR)","excel-to-pdf":"XLSX or XLS file","compress":"PDF, JPG or PNG"}}};
+const ACC={"pdf-to-word":".pdf","word-to-pdf":".docx,.doc","pdf-to-excel":".pdf","excel-to-pdf":".xlsx,.xls","merge":".pdf","split":".pdf","ppt-to-pdf":".pptx,.ppt","pdf-to-ppt":".pdf","image-to-word":".jpg,.jpeg,.png","image-to-excel":".jpg,.jpeg,.png","compress":".pdf,.jpg,.jpeg,.png"};
+let files=[];let L=localStorage.tw||((navigator.language||"").startsWith("ar")?"ar":"en"),tool="pdf-to-word",file=null;
 const $=i=>document.getElementById(i);
 function kb(n){return n>1048576?(n/1048576).toFixed(2)+" MB":Math.round(n/1024)+" KB"}
 function render(){const t=T[L];document.documentElement.lang=L;document.documentElement.dir=L=="ar"?"rtl":"ltr";
  $("h1").textContent=t.h1;$("sub").textContent=t.sub;$("dt").textContent=t.drop;$("go").textContent=t.go;$("ft").textContent=t.ft;$("lb").textContent=t.lb;
- $("dh").textContent=t.hint[tool];$("file").accept=ACC[tool];
- $("tabs").innerHTML="";for(const k in t.tools){const b=document.createElement("button");b.className="tab"+(k==tool?" on":"");b.textContent=t.tools[k];b.onclick=()=>{tool=k;file=null;$("fname").textContent="";$("msg").innerHTML="";$("go").disabled=true;$("file").value="";render()};$("tabs").appendChild(b)}}
+ $("dh").textContent=t.hint[tool];$("file").accept=ACC[tool];$("file").multiple=tool=="merge";$("rng").style.display=tool=="split"?"flex":"none";$("lf").textContent=t.from;$("lt").textContent=t.to;
+ $("tabs").innerHTML="";for(const k in t.tools){const b=document.createElement("button");b.className="tab"+(k==tool?" on":"");b.textContent=t.tools[k];b.onclick=()=>{tool=k;file=null;files=[];$("fname").textContent="";$("msg").innerHTML="";$("go").disabled=true;$("file").value="";render()};$("tabs").appendChild(b)}}
 $("lb").onclick=()=>{L=L=="ar"?"en":"ar";localStorage.tw=L;render()};
 function pick(f){file=f;$("fname").textContent=f?f.name:"";$("go").disabled=!f;$("msg").innerHTML=""}
-$("file").onchange=e=>pick(e.target.files[0]);
+function pickMany(fl){files=files.concat([...fl]);$("fname").innerHTML=files.map((f,i)=>(i+1)+". "+f.name).join("<br>");$("go").disabled=files.length<2;$("msg").innerHTML="";$("file").value=""}
+$("file").onchange=e=>{if(tool=="merge")pickMany(e.target.files);else pick(e.target.files[0])};
 const d=$("drop");d.ondragover=e=>{e.preventDefault();d.classList.add("over")};d.ondragleave=()=>d.classList.remove("over");
-d.ondrop=e=>{e.preventDefault();d.classList.remove("over");pick(e.dataTransfer.files[0])};
+d.ondrop=e=>{e.preventDefault();d.classList.remove("over");if(tool=="merge")pickMany(e.dataTransfer.files);else pick(e.dataTransfer.files[0])};
 $("go").onclick=async()=>{const t=T[L];$("go").disabled=true;$("msg").innerHTML='<span class="spin"></span>'+t.busy;
- try{const fd=new FormData();fd.append("file",file);const r=await fetch("/api/convert/"+tool,{method:"POST",body:fd});
+ try{const fd=new FormData();if(tool=="merge")files.forEach(f=>fd.append("file",f));else fd.append("file",file);if(tool=="split"){fd.append("from",$("pf").value);fd.append("to",$("pt").value)}const r=await fetch("/api/convert/"+tool,{method:"POST",body:fd});
   if(!r.ok){let j={};try{j=await r.json()}catch(e){}$("msg").innerHTML='<span class="bad">'+(j[L]||t.net)+'</span>';$("go").disabled=false;return}
   const blob=await r.blob();const cd=r.headers.get("Content-Disposition")||"";const m=/filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(cd);const name=m?decodeURIComponent(m[1]):"file";
   const url=URL.createObjectURL(blob);let extra="";
-  if(tool=="compress"){const a=+r.headers.get("X-Orig-Size"),b=+r.headers.get("X-New-Size");extra="<div class='hint'>"+(b<a?t.saved.replace("{a}",kb(a)).replace("{b}",kb(b)):t.none)+"</div>"}
+  if(tool=="compress"||tool=="merge"){const a=+r.headers.get("X-Orig-Size"),b=+r.headers.get("X-New-Size");extra="<div class='hint'>"+(b<a?t.saved.replace("{a}",kb(a)).replace("{b}",kb(b)):t.none)+"</div>"}
   $("msg").innerHTML='<div class="ok">'+t.done+'</div>'+extra+'<a class="dl" id="dla" href="'+url+'" download="'+name.replace(/"/g,"")+'">'+t.dl+'</a>';
   $("go").disabled=false}catch(e){$("msg").innerHTML='<span class="bad">'+t.net+'</span>';$("go").disabled=false}};
 render();
