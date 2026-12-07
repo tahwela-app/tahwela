@@ -46,15 +46,15 @@ footer{text-align:center;color:var(--m);font-size:13px;padding:20px}
 <footer id="ft"></footer>
 <script>
 const T={
- ar:{h1:"حوّل ملفاتك بسهولة",sub:"مجاني. بدون تسجيل. ملفاتك تُحذف بعد التحويل.",drop:"اضغط لاختيار ملف أو اسحبه هنا",go:"حوّل الآن",busy:"جارٍ التحويل...",done:"تم! ",dl:"تحميل الملف",ft:"الحد الأقصى 30 ميجا. تُحذف الملفات فور انتهاء التحويل.",lb:"English",
+ ar:{h1:"حوّل ملفاتك بسهولة",sub:"مجاني. بدون تسجيل. ملفاتك تُحذف بعد التحويل.",drop:"اضغط لاختيار ملف أو اسحبه هنا",go:"حوّل الآن",busy:"جارٍ التحويل... الملفات الممسوحة قد تأخذ دقيقة أو أكثر",done:"تم! ",dl:"تحميل الملف",ft:"الحد الأقصى 30 ميجا. تُحذف الملفات فور انتهاء التحويل.",lb:"English",
   saved:"قبل: {a} · بعد: {b}",none:"الحجم لم يتغير (الملف مضغوط أصلاً)",net:"حدث خطأ في الاتصال",
-  tools:{"pdf-to-word":"PDF إلى Word","word-to-pdf":"Word إلى PDF","pdf-to-excel":"PDF إلى Excel","excel-to-pdf":"Excel إلى PDF","compress":"ضغط الملفات"},
-  hint:{"pdf-to-word":"ملف PDF","word-to-pdf":"ملف DOCX أو DOC","pdf-to-excel":"ملف PDF يحتوي جداول","excel-to-pdf":"ملف XLSX أو XLS","compress":"PDF أو JPG أو PNG"}},
- en:{h1:"Convert your files easily",sub:"Free. No sign-up. Files are deleted after conversion.",drop:"Tap to choose a file or drag it here",go:"Convert",busy:"Converting...",done:"Done! ",dl:"Download file",ft:"Max 30 MB. Files are deleted right after conversion.",lb:"العربية",
+  tools:{"pdf-to-word":"PDF إلى Word","word-to-pdf":"Word إلى PDF","pdf-to-excel":"PDF إلى Excel","excel-to-pdf":"Excel إلى PDF","image-to-word":"صورة إلى Word","image-to-excel":"صورة إلى Excel","compress":"ضغط الملفات"},
+  hint:{"pdf-to-word":"ملف PDF (ممسوح أو عادي، عربي وإنجليزي)","image-to-word":"صورة JPG أو PNG فيها نص","image-to-excel":"صورة JPG أو PNG فيها جدول","word-to-pdf":"ملف DOCX أو DOC","pdf-to-excel":"ملف PDF فيه جداول (الممسوح يُقرأ بالـOCR)","excel-to-pdf":"ملف XLSX أو XLS","compress":"PDF أو JPG أو PNG"}},
+ en:{h1:"Convert your files easily",sub:"Free. No sign-up. Files are deleted after conversion.",drop:"Tap to choose a file or drag it here",go:"Convert",busy:"Converting... scanned files can take a minute or more",done:"Done! ",dl:"Download file",ft:"Max 30 MB. Files are deleted right after conversion.",lb:"العربية",
   saved:"Before: {a} · After: {b}",none:"Size did not change (already compressed)",net:"Connection error",
-  tools:{"pdf-to-word":"PDF to Word","word-to-pdf":"Word to PDF","pdf-to-excel":"PDF to Excel","excel-to-pdf":"Excel to PDF","compress":"Compress"},
-  hint:{"pdf-to-word":"PDF file","word-to-pdf":"DOCX or DOC file","pdf-to-excel":"PDF with tables","excel-to-pdf":"XLSX or XLS file","compress":"PDF, JPG or PNG"}}};
-const ACC={"pdf-to-word":".pdf","word-to-pdf":".docx,.doc","pdf-to-excel":".pdf","excel-to-pdf":".xlsx,.xls","compress":".pdf,.jpg,.jpeg,.png"};
+  tools:{"pdf-to-word":"PDF to Word","word-to-pdf":"Word to PDF","pdf-to-excel":"PDF to Excel","excel-to-pdf":"Excel to PDF","image-to-word":"Image to Word","image-to-excel":"Image to Excel","compress":"Compress"},
+  hint:{"pdf-to-word":"PDF file (scanned or normal, Arabic and English)","image-to-word":"JPG or PNG with text","image-to-excel":"JPG or PNG with a table","word-to-pdf":"DOCX or DOC file","pdf-to-excel":"PDF with tables (scans use OCR)","excel-to-pdf":"XLSX or XLS file","compress":"PDF, JPG or PNG"}}};
+const ACC={"pdf-to-word":".pdf","word-to-pdf":".docx,.doc","pdf-to-excel":".pdf","excel-to-pdf":".xlsx,.xls","image-to-word":".jpg,.jpeg,.png","image-to-excel":".jpg,.jpeg,.png","compress":".pdf,.jpg,.jpeg,.png"};
 let L=localStorage.tw||((navigator.language||"").startsWith("ar")?"ar":"en"),tool="pdf-to-word",file=null;
 const $=i=>document.getElementById(i);
 function kb(n){return n>1048576?(n/1048576).toFixed(2)+" MB":Math.round(n/1024)+" KB"}
