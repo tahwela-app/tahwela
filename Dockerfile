@@ -1,5 +1,7 @@
 FROM python:3.11-slim
 RUN apt-get update && apt-get install -y --no-install-recommends libreoffice-writer libreoffice-calc ghostscript tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng fonts-noto-core fonts-dejavu && rm -rf /var/lib/apt/lists/*
+ADD https://github.com/tesseract-ocr/tessdata_fast/raw/main/ara.traineddata /usr/share/tesseract-ocr/5/tessdata/ara.traineddata
+RUN chmod 644 /usr/share/tesseract-ocr/5/tessdata/ara.traineddata
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
