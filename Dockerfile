@@ -9,4 +9,4 @@ COPY . .
 RUN useradd -m u && chown -R u /app
 USER u
 ENV PORT=7860
-CMD gunicorn -b 0.0.0.0:$PORT -w 2 --timeout 400 app:app
+CMD gunicorn -b 0.0.0.0:$PORT -w 1 --threads 2 --timeout 600 app:app
