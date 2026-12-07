@@ -241,7 +241,7 @@ def dbg():
            "langs": subprocess.run(["tesseract", "--list-langs"], capture_output=True).stdout.decode()}
     from PIL import Image
     q = p + ".png"; Image.open(p).convert("L").save(q, dpi=(200, 200))
-    for name, f, extra in [("jpg_psm3", p, ["--psm", "3"]), ("png_psm3", q, ["--psm", "3"]), ("png_psm6", q, ["--psm", "6"]), ("png_psm4", q, ["--psm", "4"]), ("png_psm11", q, ["--psm", "11"]), ("png_psm3_nodawg", q, ["--psm", "3", "-c", "load_system_dawg=0", "-c", "load_freq_dawg=0"]), ("png_psm7", q, ["--psm", "7"])]:
+    for name, f, extra in [("jpg_psm3", p, ["--psm", "3"]), ("png_psm3", q, ["--psm", "3"]), ("png_psm6", q, ["--psm", "6"]), ("png_psm4", q, ["--psm", "4"]), ("png_psm11", q, ["--psm", "11"]), ("png_psm3_nodawg", q, ["--psm", "3", "-c", "load_system_dawg=0", "-c", "load_freq_dawg=0"]), ("best", q, ["--psm", "3", "--tessdata-dir", "/opt/best"]), ("orig", q, ["--psm", "3", "--tessdata-dir", "/opt/orig"]), ("orig_oem0", q, ["--psm", "3", "--oem", "0", "--tessdata-dir", "/opt/orig"])]:
         r = subprocess.run(["tesseract", f, "stdout", "-l", "ara"] + extra, capture_output=True, timeout=120)
         res[name] = [r.returncode, r.stdout.decode()[:120], r.stderr.decode()[:120]]
     os.remove(p); return jsonify(res)
