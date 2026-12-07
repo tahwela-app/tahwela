@@ -16,6 +16,8 @@ ERR = {
  "range": ("أرقام الصفحات غير صحيحة. مثال: من 2 إلى 5", "Invalid page range. Example: from 2 to 5"),
  "need2": ("اختر ملفين PDF على الأقل", "Choose at least two PDF files"),
  "toomany40": ("الملف أكثر من 40 صفحة. قسّمه أولاً", "More than 40 pages. Please split it first"),
+ "quota3d": ("وصلنا للحد المجاني اليومي لخدمة 3D. جرّب لاحقاً (بعد ساعات)", "The free daily 3D quota is used up. Please try again in a few hours"),
+ "fail3d": ("خدمة 3D المجانية مشغولة أو لم تقرأ الصورة. جرّب صورة أوضح لجسم واحد", "The free 3D service is busy or could not read the image. Try a clearer photo of one object"),
  "scan": ("هذا الملف ممسوح ضوئياً (صور) ولا يحتوي نصاً، لا يمكن تحويله بدقة", "This PDF looks scanned (images only, no text); it cannot be converted accurately"),
 }
 def err(code, status=400):
@@ -250,6 +252,48 @@ def split_pdf():
     finally:
         shutil.rmtree(wd, ignore_errors=True)
 
+_C3D = {}
+def do_image_to_3d_route():
+    import trimesh
+    from PIL import Image, ImageOps
+    from gradio_client import Client, handle_file
+    f = request.files.get("file")
+    if not f or not f.filename: return err("nofile")
+    ext = f.filename.rsplit(".", 1)[-1].lower() if "." in f.filename else ""
+    if ext not in ("jpg", "jpeg", "png", "webp"): return err("badtype")
+    fmt = (request.form.get("format") or "glb").lower()
+    if fmt not in ("glb", "obj", "stl"): fmt = "glb"
+    tok = os.environ.get("HF_TOKEN")
+    if not tok: return err("fail3d", 503)
+    wd = tempfile.mkdtemp(prefix="tw_")
+    try:
+        src = os.path.join(wd, "in." + ext); f.save(src)
+        im = ImageOps.exif_transpose(Image.open(src)); im.thumbnail((1024, 1024))
+        png = os.path.join(wd, "in.png"); im.convert("RGBA" if im.mode in ("RGBA", "LA") else "RGB").save(png); del im
+        import fcntl
+        with open("/tmp/tahwela_3d.lock", "w") as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)
+            try:
+                if "c" not in _C3D: _C3D["c"] = Client("tencent/Hunyuan3D-2", token=tok, verbose=False)
+                r = _C3D["c"].submit(caption=None, image=handle_file(png), steps=30, guidance_scale=5.0, seed=1234,
+                    octree_resolution=192, check_box_rembg=True, num_chunks=8000, randomize_seed=False,
+                    api_name="/shape_generation").result(timeout=240)
+            except Exception as e:
+                app.logger.warning("3d failed: %s", str(e)[:200])
+                return err("quota3d" if "quota" in str(e).lower() or "limit" in str(e).lower() else "fail3d", 503)
+        glb = r[0]["value"] if isinstance(r[0], dict) else r[0]
+        out = os.path.join(wd, "out." + fmt)
+        if fmt == "glb": shutil.copy(glb, out)
+        else:
+            m = trimesh.load(glb, force="mesh"); m.merge_vertices(); m.export(out); del m
+        base = os.path.splitext(secure_filename(f.filename) or "model")[0]
+        return send_out(out, fmt, base, os.path.getsize(src))
+    finally:
+        shutil.rmtree(wd, ignore_errors=True)
+
+@app.post("/api/convert/image-to-3d")
+def image_to_3d(): return do_image_to_3d_route()
+
 TOOLS = {
  "pdf-to-word":  (["pdf"], "docx", do_pdf2word),
  "word-to-pdf":  (["docx", "doc"], "pdf", do_word2pdf),
@@ -261,7 +305,7 @@ TOOLS = {
  "image-to-excel": (["jpg", "jpeg", "png"], "xlsx", ocr_to_xlsx),
  "compress":     (["pdf", "jpg", "jpeg", "png"], None, do_compress),
 }
-MIME = {"pptx":"application/vnd.openxmlformats-officedocument.presentationml.presentation","pdf":"application/pdf","docx":"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+MIME = {"glb":"model/gltf-binary","obj":"text/plain","stl":"model/stl","pptx":"application/vnd.openxmlformats-officedocument.presentationml.presentation","pdf":"application/pdf","docx":"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "xlsx":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","jpg":"image/jpeg","jpeg":"image/jpeg","png":"image/png"}
 
 @app.post("/api/convert/<tool>")
