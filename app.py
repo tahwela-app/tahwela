@@ -11,6 +11,8 @@ ERR = {
  "badtype": ("نوع الملف غير مناسب لهذه الأداة", "This file type does not fit this tool"),
  "fail": ("تعذّر تحويل هذا الملف", "Could not convert this file"),
  "notables": ("لم أجد جداول في هذا الملف. قد يكون ممسوحاً ضوئياً (صورة)", "No tables found. The PDF may be a scan (image)"),
+ "ocrempty": ("لم أستطع قراءة أي نص في هذا الملف. جرّب صورة أوضح", "No readable text found. Try a clearer scan or photo"),
+ "toomany": ("الملف الممسوح أكثر من 12 صفحة. قسّمه إلى أجزاء أصغر", "Scanned file has more than 12 pages. Please split it"),
  "scan": ("هذا الملف ممسوح ضوئياً (صور) ولا يحتوي نصاً، لا يمكن تحويله بدقة", "This PDF looks scanned (images only, no text); it cannot be converted accurately"),
 }
 def err(code, status=400):
@@ -31,8 +33,99 @@ def pdf_has_text(path):
     n = sum(len(p.get_text().strip()) for p in d)
     return n > 20
 
+OCR_MAX_PAGES = 12
+OCR_LOCK = "/tmp/tahwela_ocr.lock"
+ARABIC_RE = re.compile(r"[\u0600-\u06FF]")
+LATIN_RE = re.compile(r"[A-Za-z]")
+
+def ocr_pages(src):
+    """Yield (page_no, png_path) one page at a time to keep RAM low."""
+    import pymupdf
+    from PIL import Image, ImageOps
+    d = os.path.dirname(src)
+    ext = src.rsplit(".", 1)[-1].lower()
+    if ext == "pdf":
+        doc = pymupdf.open(src)
+        if len(doc) > OCR_MAX_PAGES: raise ValueError("toomany")
+        for i, page in enumerate(doc, 1):
+            pix = page.get_pixmap(dpi=200, colorspace=pymupdf.csGRAY)
+            p = os.path.join(d, f"pg{i}.png"); pix.save(p); del pix
+            yield i, p
+            os.remove(p)
+    else:
+        im = ImageOps.exif_transpose(Image.open(src)).convert("L")
+        if max(im.size) > 3000: im.thumbnail((3000, 3000))
+        p = os.path.join(d, "pg1.png"); im.save(p); del im
+        yield 1, p
+
+def run_tess(png, tsv=False):
+    import fcntl
+    env = dict(os.environ, OMP_THREAD_LIMIT="1")
+    args = ["tesseract", png, "stdout", "-l", "ara+eng", "--psm", "3"] + (["tsv"] if tsv else [])
+    with open(OCR_LOCK, "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)   # one OCR at a time (512 MB RAM)
+        r = subprocess.run(args, capture_output=True, timeout=240, env=env)
+    return r.stdout.decode("utf-8", "replace")
+
+def set_rtl(p):
+    from docx.oxml import OxmlElement
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    pPr = p._p.get_or_add_pPr(); pPr.append(OxmlElement("w:bidi"))
+    p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    for r in p.runs:
+        rPr = r._r.get_or_add_rPr(); rPr.append(OxmlElement("w:rtl"))
+
+def ocr_to_docx(src, out):
+    import docx
+    from docx.shared import Pt
+    D = docx.Document(); total = 0
+    D.styles["Normal"].font.name = "Arial"; D.styles["Normal"].font.size = Pt(12)
+    for i, png in ocr_pages(src):
+        txt = run_tess(png)
+        if i > 1: D.add_page_break()
+        for para in re.split(r"\n\s*\n", txt):
+            para = " ".join(l.strip() for l in para.splitlines() if l.strip())
+            if not para: continue
+            total += len(para)
+            p = D.add_paragraph(para)
+            if len(ARABIC_RE.findall(para)) > len(LATIN_RE.findall(para)): set_rtl(p)
+    if total < 5: raise ValueError("ocrempty")
+    D.save(out)
+
+def ocr_to_xlsx(src, out):
+    import openpyxl, csv
+    wb = openpyxl.Workbook(); wb.remove(wb.active); total = 0
+    for i, png in ocr_pages(src):
+        rows = {}
+        for r in csv.DictReader(io.StringIO(run_tess(png, tsv=True)), delimiter="\t", quoting=csv.QUOTE_NONE):
+            t = (r.get("text") or "").strip()
+            if not t or float(r.get("conf") or -1) < 0: continue
+            key = (r["block_num"], r["par_num"], r["line_num"])
+            rows.setdefault(key, []).append((int(r["left"]), int(r["width"]), int(r["height"]), t))
+        ws = wb.create_sheet(f"Page {i}")
+        allw = [w for ln in rows.values() for w in ln]
+        if not allw: continue
+        hs = sorted(w[2] for w in allw); g = 0.3 * hs[len(hs) // 2]
+        wl = sorted(len(ln) for ln in rows.values()); prose = wl[len(wl) // 2] > 5
+        cols = []
+        for l, wd, _, _ in sorted(allw):
+            if cols and (prose or l - cols[-1][1] <= g): cols[-1][1] = max(cols[-1][1], l + wd)
+            else: cols.append([l, l + wd])
+        for ln in rows.values():
+            cells = [""] * len(cols)
+            for l, wd, _, t in sorted(ln):
+                k = next((n for n, c in enumerate(cols) if l < c[1] + 1), len(cols) - 1)
+                cells[k] = (cells[k] + " " + t).strip()
+            vals = []
+            for c in cells:
+                v = c.replace(",", "")
+                vals.append(float(v) if re.fullmatch(r"-?\d+\.\d+", v) else int(v) if re.fullmatch(r"-?\d+", v) else c)
+            total += sum(len(c) for c in cells); ws.append(vals)
+    if not total: raise ValueError("ocrempty")
+    wb.save(out)
+
 def do_pdf2word(src, out):
-    if not pdf_has_text(src): raise ValueError("scan")
+    if not pdf_has_text(src): return ocr_to_docx(src, out)
     from pdf2docx import Converter
     cv = Converter(src); cv.convert(out); cv.close()
 
@@ -43,7 +136,7 @@ def do_word2pdf(src, out):
 
 def do_pdf2excel(src, out):
     import pdfplumber, openpyxl
-    if not pdf_has_text(src): raise ValueError("scan")
+    if not pdf_has_text(src): return ocr_to_xlsx(src, out)
     wb = openpyxl.Workbook(); wb.remove(wb.active); count = 0
     with pdfplumber.open(src) as pdf:
         for i, page in enumerate(pdf.pages, 1):
@@ -87,6 +180,8 @@ TOOLS = {
  "word-to-pdf":  (["docx", "doc"], "pdf", do_word2pdf),
  "pdf-to-excel": (["pdf"], "xlsx", do_pdf2excel),
  "excel-to-pdf": (["xlsx", "xls"], "pdf", do_excel2pdf),
+ "image-to-word": (["jpg", "jpeg", "png"], "docx", ocr_to_docx),
+ "image-to-excel": (["jpg", "jpeg", "png"], "xlsx", ocr_to_xlsx),
  "compress":     (["pdf", "jpg", "jpeg", "png"], None, do_compress),
 }
 MIME = {"pdf":"application/pdf","docx":"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
