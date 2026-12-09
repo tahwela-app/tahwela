@@ -70,8 +70,9 @@ const ENG=[
 ["dgn-to-dxf","DGN إلى DXF","DGN to DXF",".dgn","ملف MicroStation DGN إصدار 7 فقط (V8 غير مدعوم)","MicroStation DGN v7 only (V8 not supported)"],
 ["dgn-to-geojson","DGN إلى GIS","DGN to GIS (GeoJSON)",".dgn","ملف MicroStation DGN إصدار 7 فقط","MicroStation DGN v7 only"],
 ["geojson-to-dxf","GIS إلى DXF","GIS to DXF",".geojson,.json,.kml,.gpkg,.zip","GeoJSON أو KML أو GPKG أو Shapefile مضغوط (ZIP)","GeoJSON, KML, GPKG or zipped Shapefile"],
-["ifc-to-geojson","IFC (BIM) إلى GIS","IFC (BIM) to GIS",".ifc","ملف IFC (يعطي مسقط كل عنصر مع الدور والاسم)","IFC file (gives each element's footprint with floor and name)"],
-["geojson-to-ifc","GIS إلى IFC (BIM)","GIS to IFC (BIM)",".geojson,.json,.kml,.gpkg,.zip","مضلعات (مباني) تتحول إلى مجسمات IFC بارتفاع من الخصائص أو 3م","Polygons become extruded IFC blocks (height from properties, else 3 m)"],
+["ifc-to-geojson","IFC (BIM) إلى GIS","IFC (BIM) to GIS",".ifc","ملف IFC: مسقط كل عنصر مع الدور والاسم. إذا كان الملف مُسنَد جغرافياً تُستخدم إحداثيات الخريطة مع اسم النظام (EPSG)، وإلا تبقى إحداثيات محلية ويُذكر ذلك صراحة","IFC file: element footprints with floor and name. Georeferenced files export map coordinates with the CRS name (EPSG); otherwise local coordinates are kept and labeled as such"],
+["geojson-to-ifc","GIS إلى IFC (BIM)","GIS to IFC (BIM)",".geojson,.json,.kml,.gpkg,.zip","تحويل هندسي فقط: المضلعات تصبح مجسمات IFC بارتفاع من الخصائص أو 3م (بدون خصائص BIM كاملة)","Geometry conversion only: polygons become extruded IFC blocks (height from properties, else 3 m), without full BIM semantics"],
+["pptx-to-idml","PPTX إلى InDesign (IDML)","PPTX to InDesign (IDML)",".pptx","تجريبي: ينقل النصوص ومواضعها فقط (بدون صور أو ألوان أو خطوط) — افتح الناتج في InDesign","Experimental: text and positions only (no images, colors or fonts) — open the result in InDesign"],
 ["ifc-to-glb","IFC إلى 3D","IFC to 3D (GLB)",".ifc","ملف IFC يتحول لنموذج 3D للعرض","IFC file to a viewable 3D model"]];
 const DOCS=Object.keys(T.ar.tools);let grp="docs";
 for(const e of ENG){T.ar.tools[e[0]]=e[1];T.en.tools[e[0]]=e[2];ACC[e[0]]=e[3];T.ar.hint[e[0]]=e[4];T.en.hint[e[0]]=e[5]}
