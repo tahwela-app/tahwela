@@ -6,6 +6,7 @@ RUN curl -fsSL https://ftp.gnu.org/gnu/libredwg/libredwg-0.15.tar.xz | tar xJ -C
 
 FROM python:3.11-slim
 COPY --from=libredwg /usr/local/bin/dwg2dxf /usr/local/bin/dwg2dxf
+COPY --from=libredwg /usr/local/bin/dxf2dwg /usr/local/bin/dxf2dwg
 RUN apt-get update && apt-get install -y --no-install-recommends libreoffice-writer libreoffice-calc libreoffice-impress ghostscript tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng fonts-noto-core fonts-dejavu && rm -rf /var/lib/apt/lists/*
 ADD https://github.com/tesseract-ocr/tessdata_best/raw/main/ara.traineddata /usr/share/tesseract-ocr/5/tessdata/ara.traineddata
 RUN chmod 644 /usr/share/tesseract-ocr/5/tessdata/ara.traineddata
