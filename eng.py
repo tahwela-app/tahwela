@@ -729,7 +729,7 @@ def dgn_to_dxf(src, out):
         _feats_to_dxf(feats, out, dxfversion="R2010")
 
 _ACI2DGN = {0: 0, 1: 3, 2: 4, 3: 2, 4: 6, 5: 1, 6: 5, 7: 0}
-def dxf_to_dgn(src, out, max_entities=300000):
+def _dxf_to_dgn_impl(src, out, max_entities=300000):
     """DXF -> MicroStation DGN v7 via ezdgn's native writer (no ODA). Levels 1-63 (layer names
     are numbered, V7 has no named levels), colors mapped to the DGN palette, line weights scaled,
     text kept with height/rotation. 3D is flattened to 2D (V7 2D seed). V8 DGN writing does not
@@ -1051,3 +1051,12 @@ def geojson_to_ifc(src, out):
         el.Representation = f.createIfcProductDefinitionShape(None, None, [shape])
         ifcopenshell.api.run("geometry.edit_object_placement", f, product=el)
     f.write(out)
+
+
+def dxf_to_dgn(src, out, max_entities=300000):
+    try:
+        _dxf_to_dgn_impl(src, out, max_entities)
+    except ValueError:
+        raise
+    except Exception as ex:
+        raise ValueError("dbg:" + type(ex).__name__)
