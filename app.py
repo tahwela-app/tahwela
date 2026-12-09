@@ -324,7 +324,7 @@ GISX = ["geojson", "json", "kml", "gpkg", "zip"]
 def e_pptx2idml(src, out):
     import pptx2idml; pptx2idml.pptx_to_idml(src, out)
 ENG_TOOLS = {
- "pptx-to-idml": (["pptx"], "idml", heavy(e_pptx2idml)),
+ "pptx-to-idml": (["pptx"], "idml", e_pptx2idml),
  "dwg-to-dxf": (["dwg"], "dxf", e_dwg2dxf), "dwg-to-pdf": (["dwg"], "pdf", e_dwg2pdf), "dwg-to-geojson": (["dwg"], "geojson", e_dwg2geo),
  "dxf-to-pdf": (["dxf"], "pdf", e_dxf2pdf), "dxf-to-geojson": (["dxf"], "geojson", e_dxf2geo), "dxf-to-dgn": (["dxf"], "dgn", e_dxf2dgn),
  "dgn-to-dxf": (["dgn"], "dxf", e_gis2dxf), "dgn-to-geojson": (["dgn"], "geojson", e_gis2geo),
