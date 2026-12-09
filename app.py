@@ -597,6 +597,11 @@ def _run_job(jid, fn, src, out):
     try:
         fn(src, out)
         if not os.path.exists(out): raise RuntimeError("no output")
+        try:
+            rp = out + ".report.json"
+            if os.path.exists(rp): j["report"] = json.load(open(rp, encoding="utf-8"))
+        except Exception:
+            pass
         base = os.path.splitext(j["name"])[0] or "file"
         j.update(status="done", dl=base + "." + j["oe"], orig=os.path.getsize(src), new=os.path.getsize(out))
     except ValueError as e:
@@ -613,7 +618,9 @@ def job_status(jid):
         c = j.get("code", "fail")
         ar, en = ERR.get(c, ERR["fail"])
         return jsonify(status="error", error=c, ar=ar, en=en, dbg=j.get("dbg"))
-    return jsonify(status=j.get("status", "running"))
+    resp = {"status": j.get("status", "running")}
+    if j.get("report"): resp["report"] = j["report"]
+    return jsonify(**resp)
 
 @app.get("/api/job/<jid>/download")
 def job_download(jid):
