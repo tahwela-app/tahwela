@@ -34,6 +34,8 @@ footer{text-align:center;color:var(--m);font-size:13px;padding:20px}
 <body>
 <header><div class="logo">تحويلة · Tahwela</div><button class="lang" id="lb"></button></header>
 <div class="hero"><h1 id="h1"></h1><p id="sub"></p></div>
+<div class="tabs" id="sects" style="margin-bottom:6px"></div>
+<div id="convUI">
 <div class="tabs" id="grps"></div>
 <div class="tabs" id="tabs"></div>
 <div class="card">
@@ -46,17 +48,23 @@ footer{text-align:center;color:var(--m);font-size:13px;padding:20px}
  <button class="go" id="go" disabled></button>
  <div id="msg"></div>
 </div>
+</div>
+<div class="card" id="cvUI" style="display:none;text-align:start">
+ <div id="cvf"></div>
+ <button class="go" id="cvgo"></button>
+ <div id="cvmsg"></div>
+</div>
 <div class="ad" id="ad-slot"><!-- ad slot (later) --></div>
 <footer id="ft"></footer>
 <script>
 const T={
  ar:{h1:"حوّل ملفاتك بسهولة",sub:"مجاني. بدون تسجيل. ملفاتك تُحذف بعد التحويل.",drop:"اضغط لاختيار ملف أو اسحبه هنا",go:"حوّل الآن",busy:"جارٍ التحويل... الملفات الممسوحة قد تأخذ دقيقة أو أكثر",done:"تم! ",dl:"تحميل الملف",ft:"الحد الأقصى 30 ميجا. تُحذف الملفات فور انتهاء التحويل.",lb:"English",n3:"تنبيه: هذه الأداة ترسل صورتك إلى خدمة ذكاء اصطناعي خارجية (Hugging Face، نموذج Hunyuan3D-2)، ولا نضمن كيف تتعامل مع الصورة أو هل تحتفظ بها. استخدم صوراً غير حساسة فقط، مثل منتج أو كرسي أو لعبة. الخدمة مجانية وقد تتوقف عند انتهاء الحد اليومي.",ft3:"ملفات الأدوات الأخرى تُحذف من موقعنا فور التحويل. أداة 3D تمر عبر خدمة خارجية (انظر التنبيه).",fmt:"صيغة الملف:",from:"من صفحة",to:"إلى صفحة",add:"أضف ملفاً آخر",
   saved:"قبل: {a} · بعد: {b}",none:"الحجم لم يتغير (الملف مضغوط أصلاً)",net:"حدث خطأ في الاتصال",
-  tools:{"pdf-to-word":"PDF إلى Word","word-to-pdf":"Word إلى PDF","pdf-to-excel":"PDF إلى Excel","excel-to-pdf":"Excel إلى PDF","image-to-3d":"صورة إلى 3D","merge":"دمج PDF","split":"تقسيم PDF","ppt-to-pdf":"PowerPoint إلى PDF","pdf-to-ppt":"PDF إلى PowerPoint","image-to-word":"صورة إلى Word","image-to-excel":"صورة إلى Excel","compress":"ضغط الملفات"},
+cv:{sects:{conv:"التحويلات",cv:"السيرة الذاتية"},h1cv:"اصنع سيرتك الذاتية",subcv:"مجاني. يُنشأ PDF على سيرفرنا، ولا يُرسل لأي خدمة خارجية.",cvl:"لغة السيرة:",name:"الاسم الكامل *",title:"المسمى الوظيفي",email:"البريد الإلكتروني",phone:"الهاتف",city:"المدينة",summary:"نبذة مختصرة",exp:"الخبرة العملية",edu:"التعليم",skills:"المهارات (افصل بفاصلة)",langs:"اللغات (افصل بفاصلة)",jt:"الوظيفة",co:"الشركة",from:"من سنة",to:"إلى سنة (فارغ = حتى الآن)",desc:"ماذا أنجزت؟",deg:"الشهادة",sch:"الجهة / الجامعة",yr:"سنة التخرج",addexp:"+ أضف خبرة",addedu:"+ أضف تعليماً",del:"حذف",go:"أنشئ PDF",busy:"جارٍ الإنشاء...",noname:"اكتب الاسم أولاً",done:"تم! ",dl:"تحميل السيرة PDF"},  tools:{"pdf-to-word":"PDF إلى Word","word-to-pdf":"Word إلى PDF","pdf-to-excel":"PDF إلى Excel","excel-to-pdf":"Excel إلى PDF","image-to-3d":"صورة إلى 3D","merge":"دمج PDF","split":"تقسيم PDF","ppt-to-pdf":"PowerPoint إلى PDF","pdf-to-ppt":"PDF إلى PowerPoint","image-to-word":"صورة إلى Word","image-to-excel":"صورة إلى Excel","compress":"ضغط الملفات"},
   hint:{"image-to-3d":"صورة JPG أو PNG لجسم واحد (كرسي، منتج...)","merge":"اختر ملفين PDF أو أكثر (الترتيب حسب الاختيار)","split":"ملف PDF","ppt-to-pdf":"ملف PPTX أو PPT","pdf-to-ppt":"ملف PDF (كل صفحة تصبح شريحة)","pdf-to-word":"ملف PDF (ممسوح أو عادي، عربي وإنجليزي)","image-to-word":"صورة JPG أو PNG فيها نص","image-to-excel":"صورة JPG أو PNG فيها جدول","word-to-pdf":"ملف DOCX أو DOC","pdf-to-excel":"ملف PDF فيه جداول (الممسوح يُقرأ بالـOCR)","excel-to-pdf":"ملف XLSX أو XLS","compress":"PDF أو JPG أو PNG"}},
  en:{h1:"Convert your files easily",sub:"Free. No sign-up. Files are deleted after conversion.",drop:"Tap to choose a file or drag it here",go:"Convert",busy:"Converting... scanned files can take a minute or more",done:"Done! ",dl:"Download file",ft:"Max 30 MB. Files are deleted right after conversion.",lb:"العربية",n3:"Notice: this tool sends your image to a third-party AI service (Hugging Face, Hunyuan3D-2 model). We cannot say how it handles or keeps the image. Use non-sensitive images only, such as a product, a chair or a toy. The service is free and may stop when its daily limit is reached.",ft3:"Other tools delete files from our site right after conversion. The 3D tool goes through an outside service (see the notice).",fmt:"File format:",from:"From page",to:"To page",add:"Add another file",
   saved:"Before: {a} · After: {b}",none:"Size did not change (already compressed)",net:"Connection error",
-  tools:{"pdf-to-word":"PDF to Word","word-to-pdf":"Word to PDF","pdf-to-excel":"PDF to Excel","excel-to-pdf":"Excel to PDF","image-to-3d":"Image to 3D","merge":"Merge PDF","split":"Split PDF","ppt-to-pdf":"PowerPoint to PDF","pdf-to-ppt":"PDF to PowerPoint","image-to-word":"Image to Word","image-to-excel":"Image to Excel","compress":"Compress"},
+cv:{sects:{conv:"Conversions",cv:"CV Maker"},h1cv:"Build your CV",subcv:"Free. The PDF is generated on our server, nothing is sent to any outside service.",cvl:"CV language:",name:"Full name *",title:"Job title",email:"Email",phone:"Phone",city:"City",summary:"Short summary",exp:"Work experience",edu:"Education",skills:"Skills (comma separated)",langs:"Languages (comma separated)",jt:"Job title",co:"Company",from:"From year",to:"To year (empty = Present)",desc:"What did you achieve?",deg:"Degree",sch:"Institution",yr:"Graduation year",addexp:"+ Add experience",addedu:"+ Add education",del:"Remove",go:"Create PDF",busy:"Creating...",noname:"Please enter your name",done:"Done! ",dl:"Download CV PDF"},  tools:{"pdf-to-word":"PDF to Word","word-to-pdf":"Word to PDF","pdf-to-excel":"PDF to Excel","excel-to-pdf":"Excel to PDF","image-to-3d":"Image to 3D","merge":"Merge PDF","split":"Split PDF","ppt-to-pdf":"PowerPoint to PDF","pdf-to-ppt":"PDF to PowerPoint","image-to-word":"Image to Word","image-to-excel":"Image to Excel","compress":"Compress"},
   hint:{"image-to-3d":"JPG or PNG photo of one object (chair, product...)","merge":"Choose 2 or more PDFs (order = order chosen)","split":"PDF file","ppt-to-pdf":"PPTX or PPT file","pdf-to-ppt":"PDF file (each page becomes a slide)","pdf-to-word":"PDF file (scanned or normal, Arabic and English)","image-to-word":"JPG or PNG with text","image-to-excel":"JPG or PNG with a table","word-to-pdf":"DOCX or DOC file","pdf-to-excel":"PDF with tables (scans use OCR)","excel-to-pdf":"XLSX or XLS file","compress":"PDF, JPG or PNG"}}};
 const ACC={"pdf-to-word":".pdf","word-to-pdf":".docx,.doc","pdf-to-excel":".pdf","excel-to-pdf":".xlsx,.xls","image-to-3d":".jpg,.jpeg,.png,.webp","merge":".pdf","split":".pdf","ppt-to-pdf":".pptx,.ppt","pdf-to-ppt":".pdf","image-to-word":".jpg,.jpeg,.png","image-to-excel":".jpg,.jpeg,.png","compress":".pdf,.jpg,.jpeg,.png"};
 
@@ -74,7 +82,7 @@ const ENG=[
 ["geojson-to-ifc","GIS إلى IFC (BIM)","GIS to IFC (BIM)",".geojson,.json,.kml,.gpkg,.zip","تحويل هندسي فقط: المضلعات تصبح مجسمات IFC بارتفاع من الخصائص أو 3م (بدون خصائص BIM كاملة)","Geometry conversion only: polygons become extruded IFC blocks (height from properties, else 3 m), without full BIM semantics"],
 ["pptx-to-idml","PPTX إلى InDesign (IDML)","PPTX to InDesign (IDML)",".pptx","تجريبي: ينقل النصوص ومواضعها فقط (بدون صور أو ألوان أو خطوط) — افتح الناتج في InDesign","Experimental: text and positions only (no images, colors or fonts) — open the result in InDesign"],
 ["ifc-to-glb","IFC إلى 3D","IFC to 3D (GLB)",".ifc","ملف IFC يتحول لنموذج 3D للعرض","IFC file to a viewable 3D model"]];
-const DOCS=Object.keys(T.ar.tools);let grp="docs";
+const DOCS=Object.keys(T.ar.tools);let grp="docs";let sect="conv";
 for(const e of ENG){T.ar.tools[e[0]]=e[1];T.en.tools[e[0]]=e[2];ACC[e[0]]=e[3];T.ar.hint[e[0]]=e[4];T.en.hint[e[0]]=e[5]}
 T.ar.g={docs:"مستندات وصور",eng:"هندسة (CAD / BIM / GIS)"};T.en.g={docs:"Documents & images",eng:"Engineering (CAD / BIM / GIS)"};
 let files=[];let L=localStorage.tw||((navigator.language||"").startsWith("ar")?"ar":"en"),tool="pdf-to-word",file=null;
@@ -83,6 +91,10 @@ function kb(n){return n>1048576?(n/1048576).toFixed(2)+" MB":Math.round(n/1024)+
 function render(){const t=T[L];document.documentElement.lang=L;document.documentElement.dir=L=="ar"?"rtl":"ltr";
  $("h1").textContent=t.h1;$("sub").textContent=t.sub;$("dt").textContent=t.drop;$("go").textContent=t.go;$("ft").textContent=t.ft;$("lb").textContent=t.lb;
  $("dh").textContent=t.hint[tool];$("file").accept=ACC[tool];$("file").multiple=tool=="merge";$("rng").style.display=tool=="split"?"flex":"none";$("fmt3").style.display=tool=="image-to-3d"?"block":"none";$("n3").style.display=tool=="image-to-3d"?"block":"none";$("n3").textContent=t.n3;if(tool=="image-to-3d"){$("ft").textContent=t.ft3;$("sub").textContent=L=="ar"?"مجاني. بدون تسجيل.":"Free. No sign-up."}$("lfm").textContent=t.fmt;$("lf").textContent=t.from;$("lt").textContent=t.to;
+ $("sects").innerHTML="";for(const s of ["conv","cv"]){const b=document.createElement("button");b.className="tab"+(s==sect?" on":"");b.style.borderRadius="20px";b.style.fontWeight="700";b.textContent=t.cv.sects[s];b.onclick=()=>{sect=s;render()};$("sects").appendChild(b)}
+ $("convUI").style.display=sect=="conv"?"block":"none";$("cvUI").style.display=sect=="cv"?"block":"none";
+ if(sect=="cv"){$("h1").textContent=t.cv.h1cv;$("sub").textContent=t.cv.subcv;buildCv();return}
+ $("h1").textContent=t.h1;$("sub").textContent=t.sub;
  $("grps").innerHTML="";for(const g of ["docs","eng"]){const b=document.createElement("button");b.className="tab"+(g==grp?" on":"");b.style.borderRadius="20px";b.textContent=t.g[g];b.onclick=()=>{grp=g;tool=g=="docs"?"pdf-to-word":ENG[0][0];file=null;files=[];$("fname").textContent="";$("msg").innerHTML="";$("go").disabled=true;$("file").value="";render()};$("grps").appendChild(b)}
  $("tabs").innerHTML="";for(const k in t.tools){if((ENG.some(e=>e[0]==k)?"eng":"docs")!=grp)continue;const b=document.createElement("button");b.className="tab"+(k==tool?" on":"");b.textContent=t.tools[k];b.onclick=()=>{tool=k;file=null;files=[];$("fname").textContent="";$("msg").innerHTML="";$("go").disabled=true;$("file").value="";render()};$("tabs").appendChild(b)}}
 $("lb").onclick=()=>{L=L=="ar"?"en":"ar";localStorage.tw=L;render()};
@@ -99,6 +111,38 @@ $("go").onclick=async()=>{const t=T[L];$("go").disabled=true;$("msg").innerHTML=
   if(tool=="compress"||tool=="merge"){const a=+r.headers.get("X-Orig-Size"),b=+r.headers.get("X-New-Size");extra="<div class='hint'>"+(b<a?t.saved.replace("{a}",kb(a)).replace("{b}",kb(b)):t.none)+"</div>"}
   $("msg").innerHTML='<div class="ok">'+t.done+'</div>'+extra+'<a class="dl" id="dla" href="'+url+'" download="'+name.replace(/"/g,"")+'">'+t.dl+'</a>';
   $("go").disabled=false}catch(e){$("msg").innerHTML='<span class="bad">'+t.net+'</span>';$("go").disabled=false}};
+let cvBuilt=false;
+function fld(id,ph,type){return '<input id="'+id+'" type="'+(type||"text")+'" placeholder="'+ph+'" style="width:100%;padding:10px;font-size:16px;border:1px solid #cfe0db;border-radius:10px;margin:4px 0;box-sizing:border-box">'}
+function ta(id,ph,rows){return '<textarea id="'+id+'" rows="'+(rows||3)+'" placeholder="'+ph+'" style="width:100%;padding:10px;font-size:16px;border:1px solid #cfe0db;border-radius:10px;margin:4px 0;box-sizing:border-box;font-family:inherit"></textarea>'}
+function buildCv(){const t=T[L].cv;const f=$("cvf");$("cvgo").textContent=t.go;
+ if(cvBuilt){ // refresh labels only
+  $("cvl_l").textContent=t.cvl;$("cv_name").placeholder=t.name;$("cv_title").placeholder=t.title;$("cv_email").placeholder=t.email;$("cv_phone").placeholder=t.phone;$("cv_city").placeholder=t.city;$("cv_summary").placeholder=t.summary;$("cv_skills").placeholder=t.skills;$("cv_langs").placeholder=t.langs;$("exp_h").textContent=t.exp;$("edu_h").textContent=t.edu;$("addexp").textContent=t.addexp;$("addedu").textContent=t.addedu;
+  document.querySelectorAll(".xp_t").forEach(e=>e.placeholder=t.jt);document.querySelectorAll(".xp_c").forEach(e=>e.placeholder=t.co);document.querySelectorAll(".xp_f").forEach(e=>e.placeholder=t.from);document.querySelectorAll(".xp_to").forEach(e=>e.placeholder=t.to);document.querySelectorAll(".xp_d").forEach(e=>e.placeholder=t.desc);document.querySelectorAll(".ed_d").forEach(e=>e.placeholder=t.deg);document.querySelectorAll(".ed_s").forEach(e=>e.placeholder=t.sch);document.querySelectorAll(".ed_y").forEach(e=>e.placeholder=t.yr);document.querySelectorAll(".rmv").forEach(e=>e.textContent=t.del);return}
+ cvBuilt=true;
+ f.innerHTML='<label id="cvl_l" style="font-size:14px;color:#374151">'+t.cvl+'</label> <select id="cv_lang" style="padding:9px;font-size:16px;border-radius:10px;border:1px solid #cfe0db;margin-bottom:8px"><option value="ar"'+(L=="ar"?" selected":"")+'>العربية</option><option value="en"'+(L=="en"?" selected":"")+'>English</option></select>'
+  +fld("cv_name",t.name)+fld("cv_title",t.title)+fld("cv_email",t.email,"email")+fld("cv_phone",t.phone,"tel")+fld("cv_city",t.city)+ta("cv_summary",t.summary)
+  +'<h3 id="exp_h" style="color:#0f766e;margin:10px 0 4px">'+t.exp+'</h3><div id="expl"></div><button id="addexp" class="tab" style="margin:4px 0">'+t.addexp+'</button>'
+  +'<h3 id="edu_h" style="color:#0f766e;margin:10px 0 4px">'+t.edu+'</h3><div id="edul"></div><button id="addedu" class="tab" style="margin:4px 0">'+t.addedu+'</button>'
+  +fld("cv_skills",t.skills)+fld("cv_langs",t.langs);
+ $("addexp").onclick=()=>addExp();$("addedu").onclick=()=>addEdu();addExp();addEdu()}
+function addExp(){const t=T[L].cv;const d=document.createElement("div");d.className="xp";d.style.cssText="border:1px solid #e3eeeb;border-radius:10px;padding:8px;margin:6px 0";
+ d.innerHTML=fld("","","").replace('id=""','class="xp_t" placeholder="'+t.jt+'"').replace('placeholder="" ','')+fld("","", "").replace('id=""','class="xp_c" placeholder="'+t.co+'"')+'<div style="display:flex;gap:8px"><input class="xp_f" placeholder="'+t.from+'" style="flex:1;padding:10px;font-size:16px;border:1px solid #cfe0db;border-radius:10px;margin:4px 0"><input class="xp_to" placeholder="'+t.to+'" style="flex:1;padding:10px;font-size:16px;border:1px solid #cfe0db;border-radius:10px;margin:4px 0"></div>'+ta("",t.desc,2).replace('id=""','class="xp_d"')+'<button class="tab rmv">'+t.del+'</button>';
+ d.querySelector(".rmv").onclick=()=>d.remove();$("expl").appendChild(d)}
+function addEdu(){const t=T[L].cv;const d=document.createElement("div");d.style.cssText="border:1px solid #e3eeeb;border-radius:10px;padding:8px;margin:6px 0";
+ d.innerHTML='<input class="ed_d" placeholder="'+t.deg+'" style="width:100%;padding:10px;font-size:16px;border:1px solid #cfe0db;border-radius:10px;margin:4px 0;box-sizing:border-box"><input class="ed_s" placeholder="'+t.sch+'" style="width:100%;padding:10px;font-size:16px;border:1px solid #cfe0db;border-radius:10px;margin:4px 0;box-sizing:border-box"><input class="ed_y" placeholder="'+t.yr+'" style="width:100%;padding:10px;font-size:16px;border:1px solid #cfe0db;border-radius:10px;margin:4px 0;box-sizing:border-box"><button class="tab rmv">'+t.del+'</button>';
+ d.querySelector(".rmv").onclick=()=>d.remove();$("edul").appendChild(d)}
+$("cvgo").onclick=async()=>{const t=T[L];const cv=t.cv;$("cvmsg").innerHTML="";
+ const v=id=>$(id).value.trim();
+ if(!v("cv_name")){$("cvmsg").innerHTML='<span class="bad">'+cv.noname+"</span>";return}
+ const exp=[...document.querySelectorAll("#expl .xp")].map(d=>({title:d.querySelector(".xp_t").value,company:d.querySelector(".xp_c").value,from:d.querySelector(".xp_f").value,to:d.querySelector(".xp_to").value,desc:d.querySelector(".xp_d").value})).filter(j=>j.title||j.company);
+ const edu=[...document.querySelectorAll("#edul > div")].map(d=>({degree:d.querySelector(".ed_d").value,school:d.querySelector(".ed_s").value,year:d.querySelector(".ed_y").value})).filter(j=>j.degree||j.school);
+ const data={lang:$("cv_lang").value,name:v("cv_name"),title:v("cv_title"),email:v("cv_email"),phone:v("cv_phone"),city:v("cv_city"),summary:v("cv_summary"),exp,edu,skills:v("cv_skills"),langs:v("cv_langs")};
+ $("cvgo").disabled=true;$("cvmsg").innerHTML='<span class="spin"></span>'+cv.busy;
+ try{const r=await fetch("/api/cv",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+  if(!r.ok){let j={};try{j=await r.json()}catch(e){}$("cvmsg").innerHTML='<span class="bad">'+(j[L]||t.net)+"</span>";$("cvgo").disabled=false;return}
+  const blob=await r.blob();const url=URL.createObjectURL(blob);
+  $("cvmsg").innerHTML='<div class="ok">'+cv.done+'</div><a class="dl" href="'+url+'" download="'+(v("cv_name").replace(/"/g,"")||"CV")+'.pdf">'+cv.dl+"</a>";$("cvgo").disabled=false}
+ catch(e){$("cvmsg").innerHTML='<span class="bad">'+t.net+"</span>";$("cvgo").disabled=false}};
 render();
 </script>
 </body></html>
