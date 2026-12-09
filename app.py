@@ -473,17 +473,35 @@ def e_dxf2dgn(src, out): _eng().dxf_to_dgn(src, out)
 def e_ifc2geo(src, out): _eng().ifc_to_geojson(src, out)
 def e_ifc2glb(src, out): _eng().ifc_to_glb(src, out, "glb")
 def e_geo2ifc(src, out): _eng().geojson_to_ifc(src, out)
+def e_dxf2gis(src, out, fmt): _eng().dxf_to_gis(src, out, fmt)
+def e_dwg2gis(src, out, fmt):
+    t = os.path.join(_d(out), "t.dxf"); _eng().dwg_to_dxf(src, t); _eng().dxf_to_gis(t, out, fmt)
+def e_dgn2gis(src, out, fmt): _eng().gis_to_gis(src, out, fmt)
+def e_ifc2gis(src, out, fmt): _eng().ifc_to_gis(src, out, fmt)
+def e_dxf2dwg(src, out): _eng().dxf_to_dwg(src, out)
+def e_dgn2dwg(src, out): _eng().dgn_to_dwg(src, out)
 GISX = ["geojson", "json", "kml", "gpkg", "zip"]
 def e_pptx2idml(src, out):
     import pptx2idml; pptx2idml.pptx_to_idml(src, out)
 ENG_TOOLS = {
  "pptx-to-idml": (["pptx"], "idml", e_pptx2idml),
- "dwg-to-dxf": (["dwg"], "dxf", e_dwg2dxf), "dwg-to-pdf": (["dwg"], "pdf", e_dwg2pdf), "dwg-to-geojson": (["dwg"], "geojson", e_dwg2geo),
- "dxf-to-pdf": (["dxf"], "pdf", e_dxf2pdf), "dxf-to-geojson": (["dxf"], "geojson", e_dxf2geo), "dxf-to-dgn": (["dxf"], "dgn", e_dxf2dgn),
- "dgn-to-dxf": (["dgn"], "dxf", e_gis2dxf), "dgn-to-geojson": (["dgn"], "geojson", e_gis2geo),
- "geojson-to-dxf": (GISX, "dxf", e_gis2dxf),
- "ifc-to-geojson": (["ifc"], "geojson", e_ifc2geo), "ifc-to-glb": (["ifc"], "glb", e_ifc2glb), "geojson-to-ifc": (GISX, "ifc", e_geo2ifc),
+ "dwg-to-dxf": (["dwg"], "dxf", e_dwg2dxf), "dwg-to-pdf": (["dwg"], "pdf", e_dwg2pdf),
+ "dxf-to-pdf": (["dxf"], "pdf", e_dxf2pdf), "dxf-to-dgn": (["dxf"], "dgn", e_dxf2dgn),
+ "dxf-to-dwg": (["dxf"], "dwg", e_dxf2dwg),
+ "dgn-to-dxf": (["dgn"], "dxf", e_gis2dxf), "dgn-to-dwg": (["dgn"], "dwg", e_dgn2dwg),
+ "gis-to-dxf": (GISX, "dxf", e_gis2dxf), "gis-to-ifc": (GISX, "ifc", e_geo2ifc),
+ "ifc-to-glb": (["ifc"], "glb", e_ifc2glb),
+ # legacy ids kept for cached pages
+ "dwg-to-geojson": (["dwg"], "geojson", e_dwg2geo), "dxf-to-geojson": (["dxf"], "geojson", e_dxf2geo),
+ "dgn-to-geojson": (["dgn"], "geojson", e_gis2geo), "ifc-to-geojson": (["ifc"], "geojson", e_ifc2geo),
+ "geojson-to-dxf": (GISX, "dxf", e_gis2dxf), "geojson-to-ifc": (GISX, "ifc", e_geo2ifc),
 }
+GIS_OUT_TOOLS = {
+ "dwg-to-gis": (["dwg"], e_dwg2gis), "dxf-to-gis": (["dxf"], e_dxf2gis),
+ "dgn-to-gis": (["dgn"], e_dgn2gis), "ifc-to-gis": (["ifc"], e_ifc2gis),
+}
+for _k, (_exts, _f) in GIS_OUT_TOOLS.items():
+    ENG_TOOLS[_k] = (_exts, "geojson", (lambda f: lambda s, o: f(s, o, "geojson"))(_f))
 ENG_TOOLS = {k: (a, b, heavy(c)) for k, (a, b, c) in ENG_TOOLS.items()}
 
 TOOLS = {
@@ -497,7 +515,7 @@ TOOLS = {
  "image-to-excel": (["jpg", "jpeg", "png"], "xlsx", ocr_to_xlsx),
  "compress":     (["pdf", "jpg", "jpeg", "png"], None, do_compress),
 }
-MIME = {"dxf":"application/dxf","dgn":"application/octet-stream","ifc":"application/x-step","geojson":"application/geo+json","idml":"application/vnd.adobe.indesign-idml-package","glb":"model/gltf-binary","obj":"text/plain","stl":"model/stl","pptx":"application/vnd.openxmlformats-officedocument.presentationml.presentation","pdf":"application/pdf","docx":"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+MIME = {"dxf":"application/dxf","dgn":"application/octet-stream","dwg":"application/acad","ifc":"application/x-step","geojson":"application/geo+json","zip":"application/zip","gpkg":"application/geopackage+sqlite3","kml":"application/vnd.google-earth.kml+xml","idml":"application/vnd.adobe.indesign-idml-package","glb":"model/gltf-binary","obj":"text/plain","stl":"model/stl","pptx":"application/vnd.openxmlformats-officedocument.presentationml.presentation","pdf":"application/pdf","docx":"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "xlsx":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","jpg":"image/jpeg","jpeg":"image/jpeg","png":"image/png"}
 
 TOOLS.update(ENG_TOOLS)
@@ -514,6 +532,12 @@ def convert(tool):
     f = request.files.get("file")
     if not f or not f.filename: return err("nofile")
     exts, outext, fn = TOOLS[tool]
+    if tool in GIS_OUT_TOOLS:
+        fmt = (request.args.get("fmt") or "geojson").lower()
+        if fmt not in ("shp", "gdb", "gpkg", "kml", "geojson"): return err("badtype")
+        outext = "zip" if fmt in ("shp", "gdb") else fmt
+        _bf = GIS_OUT_TOOLS[tool][1]
+        fn = heavy(lambda s, o, f2=_bf, m=fmt: f2(s, o, m))
     name = secure_filename(f.filename) or "file"
     ext = f.filename.rsplit(".", 1)[-1].lower() if "." in f.filename else ""
     if ext not in exts: return err("badtype")
