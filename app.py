@@ -1,4 +1,4 @@
-import os, tempfile, json, subprocess, shutil, uuid, io, re
+import os, tempfile, json, subprocess, shutil, uuid, io, re, time
 from flask import Flask, request, send_file, jsonify, send_from_directory, session
 from werkzeug.utils import secure_filename
 
@@ -27,6 +27,7 @@ ERR = {
  "quota3d": ("وصلنا للحد المجاني اليومي لخدمة 3D. جرّب لاحقاً (بعد ساعات)", "The free daily 3D quota is used up. Please try again in a few hours"),
  "fail3d": ("خدمة 3D المجانية مشغولة أو لم تقرأ الصورة. جرّب صورة أوضح لجسم واحد", "The free 3D service is busy or could not read the image. Try a clearer photo of one object"),
  "cadfail": ("تعذّر قراءة ملف الرسم. قد يكون الإصدار غير مدعوم (مثل DGN V8 أو DWG جديد جداً) أو الملف تالف", "Could not read this drawing. The version may be unsupported (for example DGN V8 or a very new DWG) or the file is damaged"),
+ "cadcomplex": ("الرسمة أكبر أو أعقد من طاقة الخطة المجانية. جرّب ملفاً أصغر أو قسّم الرسمة لأجزاء", "This drawing is too large or complex for the free plan. Try a smaller file or split the drawing"),
  "cadempty": ("لم أجد عناصر رسم قابلة للتحويل في الملف", "No convertible drawing elements were found in this file"),
  "cadbig": ("الملف كبير على الاستضافة المجانية (IFC حتى 15 ميجا، ورسومات حتى 300 ألف عنصر)", "File is too large for the free host (IFC up to 15 MB, drawings up to 300k elements)"),
  "big": ("البيانات أكبر من الحد المسموح", "Data is larger than the allowed limit"),
@@ -517,11 +518,19 @@ def convert(tool):
     ext = f.filename.rsplit(".", 1)[-1].lower() if "." in f.filename else ""
     if ext not in exts: return err("badtype")
     wd = tempfile.mkdtemp(prefix="tw_")
+    keep = False
     try:
         src = os.path.join(wd, "in_" + uuid.uuid4().hex[:6] + "." + ext)
         f.save(src)
         oe = outext or ext
         out = os.path.join(wd, "out." + oe)
+        if request.args.get("bg") == "1":
+            _job_gc()
+            jid = uuid.uuid4().hex[:12]
+            JOBS[jid] = {"status": "running", "ts": time.time(), "dir": wd, "oe": oe, "uid": uid, "tool": tool, "name": name}
+            threading.Thread(target=_run_job, args=(jid, fn, src, out), daemon=True).start()
+            keep = True
+            return jsonify(job=jid)
         try:
             fn(src, out)
         except ValueError as e:
@@ -540,7 +549,61 @@ def convert(tool):
         if uid: dbm.log(uid, tool, name, os.path.getsize(src), os.path.getsize(out))
         return resp
     finally:
-        shutil.rmtree(wd, ignore_errors=True)
+        if not keep: shutil.rmtree(wd, ignore_errors=True)
+
+
+JOBS = {}
+JOB_TTL = 900
+
+def _job_gc():
+    now = time.time()
+    for jid, j in list(JOBS.items()):
+        if now - j.get("ts", now) > JOB_TTL:
+            shutil.rmtree(j.get("dir") or "", ignore_errors=True)
+            JOBS.pop(jid, None)
+
+def _run_job(jid, fn, src, out):
+    j = JOBS.get(jid)
+    if not j: return
+    try:
+        fn(src, out)
+        if not os.path.exists(out): raise RuntimeError("no output")
+        base = os.path.splitext(j["name"])[0] or "file"
+        j.update(status="done", dl=base + "." + j["oe"], orig=os.path.getsize(src), new=os.path.getsize(out))
+    except ValueError as e:
+        j.update(status="error", code=str(e) if str(e) in ERR else "fail")
+    except Exception:
+        app.logger.exception("bg convert failed")
+        j.update(status="error", code="fail")
+
+@app.get("/api/job/<jid>")
+def job_status(jid):
+    j = JOBS.get(jid)
+    if not j: return err("fail", 404)
+    if j.get("status") == "error":
+        c = j.get("code", "fail")
+        ar, en = ERR.get(c, ERR["fail"])
+        return jsonify(status="error", error=c, ar=ar, en=en)
+    return jsonify(status=j.get("status", "running"))
+
+@app.get("/api/job/<jid>/download")
+def job_download(jid):
+    j = JOBS.get(jid)
+    if not j or j.get("status") != "done": return err("fail", 404)
+    out = os.path.join(j["dir"], "out." + j["oe"])
+    if not os.path.exists(out): return err("fail", 404)
+    data = io.BytesIO(open(out, "rb").read())
+    resp = send_file(data, mimetype=MIME[j["oe"]], as_attachment=True, download_name=j["dl"])
+    resp.headers["X-Orig-Size"] = str(j["orig"])
+    resp.headers["X-New-Size"] = str(j["new"])
+    resp.headers["Access-Control-Expose-Headers"] = "X-Orig-Size, X-New-Size, Content-Disposition"
+    try:
+        if j.get("uid"): dbm.log(j["uid"], j["tool"], j["name"], j["orig"], j["new"])
+    except Exception:
+        pass
+    shutil.rmtree(j["dir"], ignore_errors=True)
+    JOBS.pop(jid, None)
+    return resp
 
 @app.errorhandler(413)
 def big(e):
