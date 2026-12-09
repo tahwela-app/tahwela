@@ -27,8 +27,32 @@ def _open_dxf(path):
     try:
         return ezdxf.readfile(path)
     except Exception:
+        pass
+    try:
         doc, _ = recover.readfile(path)
         return doc
+    except Exception:
+        pass
+    # Last resort: strip ACIS 3D entities (3DSOLID/BODY/surfaces). LibreDWG writes their SAT
+    # data with non-ASCII bytes that break ezdxf's parser, and they are not convertible to 2D anyway.
+    import io
+    ACIS = {"3DSOLID", "BODY", "REGION", "SURFACE", "PLANESURFACE", "EXTRUDEDSURFACE",
+            "REVOLVEDSURFACE", "SWEPTSURFACE", "LOFTEDSURFACE"}
+    raw = open(path, "rb").read().decode("utf-8", "ignore")
+    lines = raw.splitlines()
+    out = []
+    i, n = 0, len(lines)
+    while i + 1 < n:
+        if lines[i].strip() == "0" and lines[i + 1].strip() in ACIS:
+            i += 2
+            while i + 1 < n and lines[i].strip() != "0":
+                i += 2  # step by code/value pairs so SAT content lines are never misread as group codes
+            continue
+        out.append(lines[i]); out.append(lines[i + 1])
+        i += 2
+    if i < n:
+        out.append(lines[i])
+    return ezdxf.read(io.StringIO("\n".join(out)))
 
 def dxf_render(src, out, fmt):
     """fmt: pdf | svg | png"""
@@ -67,10 +91,17 @@ def dxf_to_features(path, max_entities=300000):
                 try: yield from walk(list(e.virtual_entities()), depth + 1)
                 except Exception: pass
             else: yield e
-    for e in walk(doc.modelspace()):
+    it = iter(walk(doc.modelspace()))
+    while True:
+        try: e = next(it)
+        except StopIteration: break
+        except Exception: continue  # entity failed to load (e.g. ACIS 3D solid SAT data from LibreDWG): skip, not convertible to 2D
         n += 1
         if n > max_entities: raise ValueError("cadbig")
-        t = e.dxftype(); lay = e.dxf.layer
+        try:
+            t = e.dxftype(); lay = e.dxf.layer
+        except Exception:
+            continue  # e.g. ACIS 3D solids with non-ASCII SAT data from LibreDWG: skip, not convertible to 2D
         g = None
         try:
             if t == "LINE":
@@ -311,6 +342,16 @@ def features_to_gis(feats, out, fmt, crs=None):
             shutil.rmtree(wd, ignore_errors=True)
         if not os.path.exists(out) or os.path.getsize(out) < 100: raise ValueError("cadfail")
         return
+    if fmt == "kml":
+        minx = miny = float("inf"); maxx = maxy = float("-inf")
+        for g, _p in feats:
+            try:
+                b = g.bounds
+                minx = min(minx, b[0]); miny = min(miny, b[1]); maxx = max(maxx, b[2]); maxy = max(maxy, b[3])
+            except Exception:
+                pass
+        if minx < -180 or maxx > 180 or miny < -90 or maxy > 90:
+            raise ValueError("kmlrange")
     for fam, items in fams.items():
         write_layer(out, fam, items, _GIS_DRIVERS[fmt])
     if not os.path.exists(out) or os.path.getsize(out) < 50: raise ValueError("cadfail")
