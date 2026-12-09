@@ -81,10 +81,12 @@ const ENG=[
 ["dwg-to-gis","DWG إلى GIS (SHP / GDB)","DWG to GIS (SHP / GDB)",".dwg","ملف DWG. اختر الصيغة بالأسفل: Shapefile أو Geodatabase أو GeoPackage أو KML أو GeoJSON. الإحداثيات تبقى كما رُسمت بدون نظام إسقاط","DWG file. Pick the format below: Shapefile, Geodatabase, GeoPackage, KML or GeoJSON. Coordinates stay as drawn, no CRS"],
 ["dxf-to-pdf","DXF إلى PDF","DXF to PDF",".dxf","ملف DXF","DXF file"],
 ["dxf-to-gis","DXF إلى GIS (SHP / GDB)","DXF to GIS (SHP / GDB)",".dxf","ملف DXF (خطوط ومضلعات ونقاط ونصوص). اختر صيغة GIS بالأسفل. الإحداثيات بدون نظام إسقاط","DXF file (lines, polygons, points, text). Pick the GIS format below. No CRS"],
-["dxf-to-dgn","DXF إلى DGN","DXF to DGN",".dxf","ملف DXF (ينتج DGN إصدار 7، هندسة فقط)","DXF file (outputs DGN v7, geometry only)"],
+["dxf-to-dgn","DXF إلى DGN","DXF to DGN",".dxf","ملف DXF (ينتج DGN إصدار 7، مع النصوص والألوان والمستويات)","DXF file (outputs DGN v7, with text, colors and levels)"],
+["dwg-to-dgn","DWG إلى DGN","DWG to DGN",".dwg","ينتج DGN إصدار 7 مع النصوص والألوان (يفتحه MicroStation ويحفظه V8)","Outputs DGN v7 with text and colors (MicroStation opens it and can Save As V8)"],
+["dgn-to-dgn","DGN V8 إلى V7","DGN V8 to V7",".dgn","تحويل DGN إصدار 8 إلى إصدار 7 (كتابة V8 غير متاحة في أي أداة مجانية)","Convert DGN v8 to v7 (no free tool can write v8)"],
 ["dxf-to-dwg","DXF إلى DWG","DXF to DWG",".dxf","ينتج DWG إصدار 2000 يفتح في AutoCAD وأغلب برامج CAD. الكيانات المعقدة قد تُبسَّط","Outputs DWG R2000 that opens in AutoCAD and most CAD apps. Complex entities may be simplified"],
 ["dgn-to-dxf","DGN إلى DXF","DGN to DXF",".dgn","MicroStation DGN إصدار 7 وإصدار 8. النصوص والخلايا تنقل، والعناصر المركبة تُبسَّط","MicroStation DGN v7 and v8. Text and cells carry over, complex elements are simplified"],
-["dgn-to-dwg","DGN إلى DWG","DGN to DWG",".dgn","MicroStation DGN إصدار 7 و8، ينتج DWG إصدار 2000. المنحنيات والقطوع تتحول لخطوط متقاربة","MicroStation DGN v7 and v8, outputs DWG R2000. Curves and ellipses become approximating polylines"],
+["dgn-to-dwg","DGN إلى DWG","DGN to DWG",".dgn","MicroStation DGN إصدار 7 و8، ينتج DWG إصدار 2000 مع الألوان والمستويات والنصوص والـ3D","MicroStation DGN v7 and v8, outputs DWG R2000 with colors, levels, text and 3D"],
 ["dgn-to-gis","DGN إلى GIS (SHP / GDB)","DGN to GIS (SHP / GDB)",".dgn","MicroStation DGN إصدار 7 أو 8. اختر الصيغة بالأسفل","MicroStation DGN v7 or v8. Pick the format below"],
 ["gis-to-dxf","GIS إلى DXF","GIS to DXF",".geojson,.json,.kml,.gpkg,.zip","GeoJSON أو KML أو GeoPackage أو Shapefile أو File Geodatabase مضغوطين ZIP","GeoJSON, KML, GeoPackage, or zipped Shapefile / File Geodatabase (ZIP)"],
 ["ifc-to-gis","IFC (BIM) إلى GIS","IFC (BIM) to GIS",".ifc","ملف IFC: مسقط كل عنصر مع الدور والاسم. إذا كان مُسنَد جغرافياً تُستخدم إحداثيات الخريطة مع اسم النظام (EPSG) وإلا تبقى محلية ويُذكر ذلك. اختر الصيغة بالأسفل","IFC file: element footprints with floor and name. Georeferenced files export map coordinates with the CRS name (EPSG), otherwise local coordinates are kept and labeled as such. Pick the format below"],
@@ -113,7 +115,7 @@ function pickMany(fl){files=files.concat([...fl]);$("fname").innerHTML=files.map
 $("file").onchange=e=>{if(tool=="merge")pickMany(e.target.files);else pick(e.target.files[0])};
 const d=$("drop");d.ondragover=e=>{e.preventDefault();d.classList.add("over")};d.ondragleave=()=>d.classList.remove("over");
 d.ondrop=e=>{e.preventDefault();d.classList.remove("over");if(tool=="merge")pickMany(e.dataTransfer.files);else pick(e.dataTransfer.files[0])};
-const HEAVY=["dwg-to-dxf","dwg-to-pdf","dwg-to-gis","dxf-to-pdf","dxf-to-gis","dxf-to-dgn","dxf-to-dwg","dgn-to-dxf","dgn-to-dwg","dgn-to-gis","gis-to-dxf","ifc-to-gis","ifc-to-glb","gis-to-ifc","pptx-to-idml"];
+const HEAVY=["dwg-to-dxf","dwg-to-pdf","dwg-to-gis","dxf-to-pdf","dxf-to-gis","dxf-to-dgn","dxf-to-dwg","dgn-to-dxf","dgn-to-dwg","dgn-to-dgn","dwg-to-dgn","dgn-to-gis","gis-to-dxf","ifc-to-gis","ifc-to-glb","gis-to-ifc","pptx-to-idml"];
 const GISOUT=["dwg-to-gis","dxf-to-gis","dgn-to-gis","ifc-to-gis"];
 $("go").onclick=async()=>{const t=T[L];$("go").disabled=true;$("msg").innerHTML='<span class="spin"></span>'+t.busy;
  try{const fd=new FormData();if(tool=="merge")files.forEach(f=>fd.append("file",f));else fd.append("file",file);if(tool=="image-to-3d")fd.append("format",$("fm").value);if(tool=="split"){fd.append("from",$("pf").value);fd.append("to",$("pt").value)}
