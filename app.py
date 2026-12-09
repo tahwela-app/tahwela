@@ -600,10 +600,10 @@ def _run_job(jid, fn, src, out):
         base = os.path.splitext(j["name"])[0] or "file"
         j.update(status="done", dl=base + "." + j["oe"], orig=os.path.getsize(src), new=os.path.getsize(out))
     except ValueError as e:
-        j.update(status="error", code=str(e) if str(e) in ERR else "fail")
-    except Exception:
+        j.update(status="error", code=str(e) if str(e) in ERR else "fail", dbg=repr(e)[:200])
+    except Exception as e:
         app.logger.exception("bg convert failed")
-        j.update(status="error", code="fail")
+        j.update(status="error", code="fail", dbg=repr(e)[:200])
 
 @app.get("/api/job/<jid>")
 def job_status(jid):
@@ -612,7 +612,7 @@ def job_status(jid):
     if j.get("status") == "error":
         c = j.get("code", "fail")
         ar, en = ERR.get(c, ERR["fail"])
-        return jsonify(status="error", error=c, ar=ar, en=en)
+        return jsonify(status="error", error=c, ar=ar, en=en, dbg=j.get("dbg"))
     return jsonify(status=j.get("status", "running"))
 
 @app.get("/api/job/<jid>/download")
