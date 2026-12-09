@@ -321,7 +321,10 @@ def e_ifc2geo(src, out): _eng().ifc_to_geojson(src, out)
 def e_ifc2glb(src, out): _eng().ifc_to_glb(src, out, "glb")
 def e_geo2ifc(src, out): _eng().geojson_to_ifc(src, out)
 GISX = ["geojson", "json", "kml", "gpkg", "zip"]
+def e_pptx2idml(src, out):
+    import pptx2idml; pptx2idml.pptx_to_idml(src, out)
 ENG_TOOLS = {
+ "pptx-to-idml": (["pptx"], "idml", heavy(e_pptx2idml)),
  "dwg-to-dxf": (["dwg"], "dxf", e_dwg2dxf), "dwg-to-pdf": (["dwg"], "pdf", e_dwg2pdf), "dwg-to-geojson": (["dwg"], "geojson", e_dwg2geo),
  "dxf-to-pdf": (["dxf"], "pdf", e_dxf2pdf), "dxf-to-geojson": (["dxf"], "geojson", e_dxf2geo), "dxf-to-dgn": (["dxf"], "dgn", e_dxf2dgn),
  "dgn-to-dxf": (["dgn"], "dxf", e_gis2dxf), "dgn-to-geojson": (["dgn"], "geojson", e_gis2geo),
@@ -341,7 +344,7 @@ TOOLS = {
  "image-to-excel": (["jpg", "jpeg", "png"], "xlsx", ocr_to_xlsx),
  "compress":     (["pdf", "jpg", "jpeg", "png"], None, do_compress),
 }
-MIME = {"dxf":"application/dxf","dgn":"application/octet-stream","ifc":"application/x-step","geojson":"application/geo+json","glb":"model/gltf-binary","obj":"text/plain","stl":"model/stl","pptx":"application/vnd.openxmlformats-officedocument.presentationml.presentation","pdf":"application/pdf","docx":"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+MIME = {"dxf":"application/dxf","dgn":"application/octet-stream","ifc":"application/x-step","geojson":"application/geo+json","idml":"application/vnd.adobe.indesign-idml-package","glb":"model/gltf-binary","obj":"text/plain","stl":"model/stl","pptx":"application/vnd.openxmlformats-officedocument.presentationml.presentation","pdf":"application/pdf","docx":"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "xlsx":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","jpg":"image/jpeg","jpeg":"image/jpeg","png":"image/png"}
 
 TOOLS.update(ENG_TOOLS)
