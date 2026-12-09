@@ -117,62 +117,96 @@ def dxf_to_geojson(src, out):
     features_to_geojson(feats, out)
 
 # ---------- GIS read (any OGR format via pyogrio) -> shapely ----------
+def _is_v8_dgn(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read(8) == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # OLE compound = DGN V8
+    except Exception:
+        return False
+
 def read_gis(path):
-    """GeoJSON / KML / GPKG / zipped shapefile / DGN (v7) -> [(geom, props)]"""
+    """GeoJSON / KML / GPKG / zipped Shapefile or .gdb / DGN (v7 + v8) -> [(geom, props)]"""
     from shapely import wkb
-    import pyogrio, pyogrio.raw
+    import pyogrio, pyogrio.raw, zipfile
+    low = path.lower()
+    if low.endswith(".dgn") and _is_v8_dgn(path):
+        return dgnv8_to_features(path)
     p = path
-    if path.lower().endswith(".zip"): p = "zip://" + path
-    feats = []
-    try: layers = pyogrio.list_layers(p)
-    except Exception: raise ValueError("cadfail")
-    for name, _gt in layers:
-        meta, _fids, geoms, fields = pyogrio.raw.read(p, layer=name)
-        names = list(meta.get("fields", []))
-        for i, gb in enumerate(geoms):
-            if gb is None: continue
-            try: g = wkb.loads(bytes(gb))
-            except Exception: continue
-            if g.is_empty: continue
-            props = {"layer": name}
-            for k, col in zip(names, fields):
-                v = col[i]
-                try: v = v.item() if hasattr(v, "item") else v
-                except Exception: v = str(v)
-                if isinstance(v, float) and v != v: v = None
-                props[str(k)] = v if isinstance(v, (int, float, str, type(None), bool)) else str(v)
-            feats.append((g, props))
-    return feats
+    tmp = None
+    if low.endswith(".zip"):
+        with zipfile.ZipFile(path) as z:
+            names = z.namelist()
+            gdb = next((n for n in names if ".gdb/" in n), None)
+            if gdb:
+                tmp = tempfile.mkdtemp(prefix="gdb_")
+                z.extractall(tmp)
+                p = os.path.join(tmp, gdb.split(".gdb/")[0] + ".gdb")
+            else:
+                p = "zip://" + path
+    try:
+        feats = []
+        try: layers = pyogrio.list_layers(p)
+        except Exception: raise ValueError("cadfail")
+        for name, _gt in layers:
+            meta, _fids, geoms, fields = pyogrio.raw.read(p, layer=name)
+            names = list(meta.get("fields", []))
+            for i, gb in enumerate(geoms):
+                if gb is None: continue
+                try: g = wkb.loads(bytes(gb))
+                except Exception: continue
+                if g.is_empty: continue
+                props = {"layer": str(name)}
+                for k, col in zip(names, fields):
+                    v = col[i]
+                    try: v = v.item() if hasattr(v, "item") else v
+                    except Exception: v = str(v)
+                    if isinstance(v, float) and v != v: v = None
+                    props[str(k)] = v if isinstance(v, (int, float, str, type(None), bool)) else str(v)
+                feats.append((g, props))
+        return feats
+    finally:
+        if tmp: shutil.rmtree(tmp, ignore_errors=True)
 
 def gis_to_geojson(src, out):
     feats = read_gis(src)
     if not feats: raise ValueError("cadempty")
     features_to_geojson(feats, out)
 
-def gis_to_dxf(src, out):
+def _feats_to_dxf(feats, out, dxfversion="R2010"):
     import ezdxf
-    from shapely.geometry import Point, LineString, Polygon, MultiPolygon, MultiLineString, MultiPoint, GeometryCollection
-    feats = read_gis(src)
     if not feats: raise ValueError("cadempty")
-    doc = ezdxf.new("R2010"); msp = doc.modelspace()
+    doc = ezdxf.new("R12" if dxfversion == "R12" else "R2010"); msp = doc.modelspace()
+    def pline(pts, layer, closed=False):
+        if dxfversion == "R12":
+            msp.add_polyline2d(list(pts), dxfattribs={"layer": layer}).close(closed)
+        else:
+            msp.add_lwpolyline(list(pts), close=closed, dxfattribs={"layer": layer})
     def add(g, layer, props):
         t = g.geom_type
         if t == "Point": msp.add_point((g.x, g.y), dxfattribs={"layer": layer})
-        elif t == "LineString": msp.add_lwpolyline(list(g.coords)[:], dxfattribs={"layer": layer})
+        elif t == "LineString": pline(list(g.coords), layer)
         elif t == "Polygon":
-            msp.add_lwpolyline(list(g.exterior.coords), close=True, dxfattribs={"layer": layer})
-            for r in g.interiors: msp.add_lwpolyline(list(r.coords), close=True, dxfattribs={"layer": layer})
+            pline(list(g.exterior.coords), layer, True)
+            for r in g.interiors: pline(list(r.coords), layer, True)
         elif hasattr(g, "geoms"):
             for s in g.geoms: add(s, layer, props)
     for g, p in feats:
         base = f"Level_{p['Level']}" if p.get("Level") is not None else p.get("layer", "GIS")
         layer = "".join(c if c.isalnum() or c in "_-" else "_" for c in str(base))[:60] or "GIS"
         if layer not in doc.layers: doc.layers.add(layer)
-        add(g if g.geom_type != "Point" else g, layer, p)
-        lab = p.get("Text") or p.get("name")
+        add(g, layer, p)
+        lab = p.get("Text") or p.get("name") or p.get("text")
         if lab and g.geom_type == "Point":
-            msp.add_text(str(lab), dxfattribs={"layer": layer, "insert": (g.x, g.y), "height": 1})
+            try: h = float(p.get("height") or 1)
+            except Exception: h = 1
+            try: rot = float(p.get("rotation") or 0)
+            except Exception: rot = 0
+            msp.add_text(str(lab), dxfattribs={"layer": layer, "insert": (g.x, g.y), "height": h, "rotation": rot})
     doc.saveas(out)
+
+def gis_to_dxf(src, out, dxfversion="R2010"):
+    feats = read_gis(src)
+    _feats_to_dxf(feats, out, dxfversion)
 
 def dxf_to_dgn(src, out):
     """DXF geometry -> MicroStation DGN v7 through GDAL's DGN writer (v7 only)."""
@@ -184,6 +218,259 @@ def dxf_to_dgn(src, out):
     geoms = np.array([wkb.dumps(g) for g, _ in feats], dtype=object)
     pyogrio.raw.write(out, geoms, [], [], layer="elements", driver="DGN", geometry_type="Unknown", crs=None)
     if not os.path.exists(out) or os.path.getsize(out) < 100: raise ValueError("cadfail")
+
+# ---------- GIS writers: Shapefile / File GDB / GeoPackage / KML / GeoJSON ----------
+GIS_OUT_FMTS = ("shp", "gdb", "gpkg", "kml", "geojson")
+_GIS_DRIVERS = {"shp": "ESRI Shapefile", "gdb": "OpenFileGDB", "gpkg": "GPKG", "kml": "KML"}
+_GIS_GTYPE = {"points": "Point", "lines": "LineString", "polygons": "Polygon"}
+
+def _gis_fam(g):
+    t = g.geom_type
+    if t in ("Point", "MultiPoint"): return "points"
+    if t in ("LineString", "MultiLineString", "LinearRing"): return "lines"
+    return "polygons"
+
+def _coerce_fam(g, fam):
+    t = g.geom_type
+    if fam == "points":
+        if t == "Point": return g
+        if t == "MultiPoint": return g.geoms[0] if len(g.geoms) else None
+        return g.centroid if not g.is_empty else None
+    if fam == "lines":
+        if t == "LineString": return g
+        if t == "MultiLineString" and len(g.geoms): return max(g.geoms, key=lambda x: x.length)
+        if t in ("Polygon", "MultiPolygon"):
+            b = g.boundary
+            return b if b.geom_type == "LineString" else max(b.geoms, key=lambda x: x.length)
+        return None
+    if t == "Polygon": return g
+    if t == "MultiPolygon" and len(g.geoms): return max(g.geoms, key=lambda x: x.area)
+    if t in ("LineString", "MultiLineString"):
+        from shapely.geometry import Polygon
+        c = g if t == "LineString" else max(g.geoms, key=lambda x: x.length)
+        return Polygon(c) if c.is_ring else None
+    return None
+
+def features_to_gis(feats, out, fmt, crs=None):
+    """Write [(shapely geom, props)] as shp/gdb/gpkg/kml/geojson. shp and gdb deliver a ZIP at `out`.
+    One layer per geometry family (points/lines/polygons): Shapefile needs a single geometry type
+    per file, so the zip holds tahwela_points/lines/polygons.shp; GDB/GPKG get 3 named layers."""
+    from shapely import wkb as _wkb
+    if fmt == "geojson":
+        features_to_geojson_crs(feats, out, {"name": crs} if crs else None)
+        return
+    import numpy as np
+    import pyogrio.raw
+    fams = {}
+    for g, p in feats:
+        fams.setdefault(_gis_fam(g), []).append((g, p))
+    if not fams: raise ValueError("cadempty")
+
+    def write_layer(path, fam, items, driver):
+        keys = []
+        for _g, p in items:
+            for k in p:
+                if k not in keys: keys.append(k)
+        geoms, cols = [], {k: [] for k in keys}
+        for g, p in items:
+            g2 = _coerce_fam(g, fam)
+            if g2 is None or g2.is_empty: continue
+            if fam == "polygons":
+                if not g2.is_valid: g2 = g2.buffer(0)
+                if g2.geom_type == "MultiPolygon":
+                    g2 = max(g2.geoms, key=lambda x: x.area) if len(g2.geoms) else None
+                if g2 is None or g2.is_empty or g2.area <= 0: continue
+            elif fam == "lines" and g2.length <= 0: continue
+            geoms.append(_wkb.dumps(g2))
+            for k in keys:
+                v = p.get(k)
+                cols[k].append("" if v is None else str(v)[:254])
+        if not geoms: return False
+        field_data = [np.array(cols[k], dtype=str) for k in keys]
+        crs_w = crs if (crs and driver != "KML") else ("EPSG:4326" if driver == "KML" else None)
+        pyogrio.raw.write(path, geoms, field_data, keys,
+                          layer=fam, driver=driver, geometry_type=_GIS_GTYPE[fam], crs=crs_w)
+        return True
+
+    if fmt in ("shp", "gdb"):
+        import zipfile
+        wd = tempfile.mkdtemp(prefix="gis_")
+        try:
+            for fam, items in fams.items():
+                if fmt == "gdb":
+                    write_layer(os.path.join(wd, "tahwela.gdb"), fam, items, _GIS_DRIVERS[fmt])
+                else:
+                    write_layer(os.path.join(wd, "tahwela_" + fam + ".shp"), fam, items, _GIS_DRIVERS[fmt])
+            zf = zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED)
+            for base, _dirs, files in os.walk(wd):
+                for fn in files:
+                    full = os.path.join(base, fn)
+                    zf.write(full, os.path.relpath(full, wd))
+            zf.close()
+        finally:
+            shutil.rmtree(wd, ignore_errors=True)
+        if not os.path.exists(out) or os.path.getsize(out) < 100: raise ValueError("cadfail")
+        return
+    for fam, items in fams.items():
+        write_layer(out, fam, items, _GIS_DRIVERS[fmt])
+    if not os.path.exists(out) or os.path.getsize(out) < 50: raise ValueError("cadfail")
+
+def dxf_to_gis(src, out, fmt):
+    feats = dxf_to_features(src)
+    if not feats: raise ValueError("cadempty")
+    features_to_gis(feats, out, fmt)
+
+def gis_to_gis(src, out, fmt):
+    feats = read_gis(src)
+    if not feats: raise ValueError("cadempty")
+    features_to_gis(feats, out, fmt)
+
+# ---------- MicroStation DGN V8 reader (ezdgn, MIT, independent of ODA) ----------
+def dgnv8_to_features(src, max_entities=300000):
+    """DGN V8 (OLE compound) -> [(shapely geom, props)]. Covers line, line string, shape, curve,
+    point string, text, ellipse, arc, text node, complex chain/shape (flattened), cells (transformed),
+    B-spline curve (polyline through poles). Shared-cell instances become a named point. 3D drops Z."""
+    import ezdgn
+    from shapely.geometry import Point, LineString, Polygon
+    from shapely import affinity
+    try:
+        doc = ezdgn.open_document(src)
+    except Exception:
+        raise ValueError("cadfail")
+    if not hasattr(doc, "models"):
+        raise ValueError("cadfail")
+    feats = []
+    n = 0
+    def xy(p):
+        try: return (float(p.master[0]), float(p.master[1]))
+        except Exception: return (float(p.uor[0]), float(p.uor[1]))
+    def tgeom(g, tf):
+        return affinity.affine_transform(g, [tf[0], tf[1], tf[2], tf[3], tf[4], tf[5]])
+    def compose(a, b):  # apply b then a
+        return (a[0]*b[0] + a[1]*b[2], a[0]*b[1] + a[1]*b[3],
+                a[2]*b[0] + a[3]*b[2], a[2]*b[1] + a[3]*b[3],
+                a[0]*b[4] + a[1]*b[5] + a[4], a[2]*b[4] + a[3]*b[5] + a[5])
+    def ellipse_ring(c, a, b, rot):
+        ring = Point(0, 0).buffer(1, resolution=48).boundary
+        ring = affinity.scale(ring, xfact=max(a, 1e-9), yfact=max(b, 1e-9), origin=(0, 0))
+        if rot: ring = affinity.rotate(ring, rot, origin=(0, 0))
+        return affinity.translate(ring, xoff=c[0], yoff=c[1])
+    def arc_pts(c, a, b, rot, start, sweep, seg=32):
+        pts = []
+        rr = math.radians(rot or 0)
+        for i in range(seg + 1):
+            t = math.radians((start or 0) + (sweep or 0) * i / seg)
+            x, y = a * math.cos(t), b * math.sin(t)
+            if rot:
+                x, y = x * math.cos(rr) - y * math.sin(rr), x * math.sin(rr) + y * math.cos(rr)
+            pts.append((c[0] + x, c[1] + y))
+        return pts
+    def emit(ents, model, tf=None, depth=0):
+        nonlocal n
+        for e in ents:
+            n += 1
+            if n > max_entities: raise ValueError("cadbig")
+            t = e.dxftype(); d = e.data
+            lay = "Level_%s" % (e.level if e.level is not None else 0)
+            g = None
+            try:
+                if t == "LINE":
+                    v = d.vertices
+                    g = LineString([xy(v[0]), xy(v[1])])
+                elif t in ("LINE_STRING", "CURVE", "POINT_STRING"):
+                    pts = [xy(p) for p in d.vertices]
+                    if len(pts) >= 2: g = LineString(pts)
+                elif t == "SHAPE":
+                    pts = [xy(p) for p in d.vertices]
+                    if len(pts) >= 3:
+                        g = Polygon(pts)
+                        if not g.is_valid: g = g.buffer(0)
+                elif t == "ELLIPSE":
+                    g = ellipse_ring(xy(d.center), d.primary_axis_master or 0, d.secondary_axis_master or 0, d.rotation_degrees or 0)
+                elif t == "ARC":
+                    g = LineString(arc_pts(xy(d.center), d.primary_axis_master or 0, d.secondary_axis_master or 0,
+                                           d.rotation_degrees or 0, d.start_angle_degrees or 0, d.sweep_angle_degrees or 0))
+                elif t == "TEXT":
+                    o = xy(d.origin); txt = d.text or ""
+                    p2 = Point(apply_tf_xy(tf, o) if tf else o)
+                    feats.append((p2, {"layer": lay, "type": "TEXT", "text": str(txt)[:200],
+                                       "rotation": d.rotation_degrees or 0, "height": d.height_master or 1}))
+                    continue
+                elif t == "CELL":
+                    if depth < 8:
+                        ctf = tuple(d.transform) if d.transform else (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+                        if len(ctf) >= 6: ctf = ctf[:6]
+                        o = xy(d.origin) if d.origin else (0.0, 0.0)
+                        comb = (ctf[0], ctf[1], ctf[2], ctf[3], ctf[4] + o[0], ctf[5] + o[1])
+                        if tf: comb = compose(tf, comb)
+                        emit(list(model.children(e)), model, comb, depth + 1)
+                    continue
+                elif t in ("COMPLEX_CHAIN", "COMPLEX_SHAPE", "TEXT_NODE"):
+                    if depth < 8: emit(list(model.children(e)), model, tf, depth + 1)
+                    continue
+                elif t == "BSPLINE_CURVE":
+                    pts = []
+                    for ch in model.children(e):
+                        cd = ch.data
+                        cv = getattr(cd, "vertices", None) if cd else None
+                        if cv: pts.extend(xy(p) for p in cv)
+                        else:
+                            an = getattr(cd, "anchor", None) if cd else None
+                            if an is not None: pts.append(xy(an))
+                    if len(pts) >= 2: g = LineString(pts)
+                elif t == "SHARED_CELL_INSTANCE":
+                    o = xy(d.origin) if d.origin else None
+                    if o:
+                        p2 = Point(apply_tf_xy(tf, o) if tf else o)
+                        feats.append((p2, {"layer": lay, "type": "SHARED_CELL", "text": str(d.name or "")[:200]}))
+                    continue
+            except Exception:
+                continue
+            if g is None or g.is_empty: continue
+            if tf: g = tgeom(g, tf)
+            feats.append((g, {"layer": lay, "type": t}))
+    def apply_tf_xy(tf, o):
+        return (tf[0]*o[0] + tf[1]*o[1] + tf[4], tf[2]*o[0] + tf[3]*o[1] + tf[5])
+    for mdl in doc.models:
+        try:
+            emit(list(mdl.entities), mdl)
+        except ValueError:
+            raise
+        except Exception:
+            continue
+    if not feats: raise ValueError("cadempty")
+    return feats
+
+# ---------- DXF/DGN -> DWG (LibreDWG dxf2dwg, writes DWG r2000) ----------
+def dxf_to_dwg(src, out):
+    """DXF -> DWG r2000 via dxf2dwg. Retries through an R12 re-save when the input DXF is rejected."""
+    def run(inp):
+        try:
+            r = subprocess.run(["dxf2dwg", "-y", "--as", "r2000", "-o", out, inp],
+                               capture_output=True, timeout=150, preexec_fn=_child_limits)
+        except subprocess.TimeoutExpired:
+            raise ValueError("cadcomplex")
+        if os.path.exists(out) and os.path.getsize(out) > 200: return True
+        if getattr(r, "returncode", 0) and r.returncode < 0: raise ValueError("cadcomplex")
+        return False
+    if run(src): return
+    try:
+        doc = _open_dxf(src)
+        tmp = src + ".r12.dxf"
+        doc.saveas(tmp, dxfversion="R12")
+        if run(tmp): return
+    except ValueError:
+        raise
+    except Exception:
+        pass
+    raise ValueError("cadfail")
+
+def dgn_to_dwg(src, out):
+    """DGN (v7 via GDAL, v8 via ezdgn) -> DXF R12 -> DWG r2000."""
+    feats = read_gis(src)
+    tmp = os.path.join(os.path.dirname(out), "t_r12.dxf")
+    _feats_to_dxf(feats, tmp, dxfversion="R12")
+    dxf_to_dwg(tmp, out)
 
 # ---------- IFC (IfcOpenShell) ----------
 FOOT_TYPES = ["IfcWall", "IfcWallStandardCase", "IfcSlab", "IfcRoof", "IfcColumn", "IfcBeam", "IfcDoor", "IfcWindow",
@@ -226,7 +513,8 @@ def _map_conv(m):
     except Exception:
         return None
 
-def ifc_to_geojson(src, out):
+def ifc_to_features(src):
+    """IFC footprints -> ([(geom, props)], crs string or None)."""
     _ifc_guard(src)
     import ifcopenshell, ifcopenshell.geom
     import numpy as np
@@ -269,8 +557,15 @@ def ifc_to_geojson(src, out):
             g = affinity.rotate(g, math.degrees(math.atan2(s_, c)), origin=(0, 0)) if abs(s_) > 1e-12 else g
             return affinity.translate(g, xoff=e0, yoff=n0)
         feats = [(tf(g), p) for g, p in feats]
-    fc_crs = {"name": crs} if conv and crs else None
-    features_to_geojson_crs(feats, out, fc_crs)
+    return feats, (crs if conv and crs else None)
+
+def ifc_to_geojson(src, out):
+    feats, crs = ifc_to_features(src)
+    features_to_geojson_crs(feats, out, {"name": crs} if crs else None)
+
+def ifc_to_gis(src, out, fmt):
+    feats, crs = ifc_to_features(src)
+    features_to_gis(feats, out, fmt, crs)
 
 def features_to_geojson_crs(feats, out, crs):
     from shapely.geometry import mapping
