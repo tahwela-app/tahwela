@@ -16,3 +16,4 @@ shapely
 ifcopenshell
 pyogrio
 scipy
+psycopg2-binary
