@@ -1,5 +1,5 @@
 FROM python:3.11-slim AS libredwg
-RUN apt-get update && apt-get install -y --no-install-recommends build-essential curl xz-utils ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential curl xz-utils ca-certificates pkg-config && rm -rf /var/lib/apt/lists/*
 RUN curl -fsSL https://ftp.gnu.org/gnu/libredwg/libredwg-0.15.tar.xz | tar xJ -C /tmp \
  && cd /tmp/libredwg-0.15 && ./configure --disable-bindings --disable-shared >/dev/null \
  && make -j"$(nproc)" -s && make install -s
