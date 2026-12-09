@@ -195,6 +195,25 @@ def _storey_of(el):
 def _ifc_guard(src):
     if os.path.getsize(src) > 15 * 1024 * 1024: raise ValueError("cadbig")
 
+def _map_conv(m):
+    try:
+        mc = m.by_type("IfcMapConversion")
+        if not mc: return None
+        mc = mc[0]
+        e = float(mc.Eastings or 0); n = float(mc.Northings or 0)
+        xa = mc.XAxisAbscissa; xo = mc.XAxisOrdinate
+        th = math.atan2(float(xo), float(xa)) if xa not in (None, 0) or xo not in (None, 0) else 0.0
+        sc = float(mc.Scale) if mc.Scale else 1.0
+        crs = None
+        try:
+            t = mc.TargetCRS; crs = getattr(t, "Name", None) or getattr(t, "MapUnit", None)
+            if crs and not str(crs).upper().startswith(("EPSG", "ESRI")): crs = str(crs)
+        except Exception: pass
+        import math as _m
+        return (e, n, _m.cos(th) * sc, _m.sin(th) * sc, crs)
+    except Exception:
+        return None
+
 def ifc_to_geojson(src, out):
     _ifc_guard(src)
     import ifcopenshell, ifcopenshell.geom
@@ -229,7 +248,25 @@ def ifc_to_geojson(src, out):
                           "z_min": round(float(v[:, 2].min()), 3), "z_max": round(float(v[:, 2].max()), 3)}))
         count += 1
     if not feats: raise ValueError("cadempty")
-    features_to_geojson(feats, out)
+    conv = _map_conv(m)
+    if conv:
+        e0, n0, c, s_, crs = conv
+        from shapely import affinity
+        def tf(g):
+            g = affinity.scale(g, xfact=c, yfact=c, origin=(0, 0))
+            g = affinity.rotate(g, math.degrees(math.atan2(s_, c)), origin=(0, 0)) if abs(s_) > 1e-12 else g
+            return affinity.translate(g, xoff=e0, yoff=n0)
+        feats = [(tf(g), p) for g, p in feats]
+    fc_crs = {"name": crs} if conv and crs else None
+    features_to_geojson_crs(feats, out, fc_crs)
+
+def features_to_geojson_crs(feats, out, crs):
+    from shapely.geometry import mapping
+    fc = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": p, "geometry": mapping(g)} for g, p in feats]}
+    if crs: fc["crs"] = {"type": "name", "properties": crs}
+    else: fc["tahwela:coordinates"] = "local engineering coordinates, NOT map coordinates"
+    with open(out, "w", encoding="utf-8") as f: json.dump(fc, f, ensure_ascii=False)
 
 def ifc_to_glb(src, out, fmt="glb"):
     _ifc_guard(src)
