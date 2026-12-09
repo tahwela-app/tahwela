@@ -10,3 +10,8 @@ python-pptx
 gradio_client
 trimesh
 numpy
+ezdxf
+matplotlib
+shapely
+ifcopenshell
+pyogrio
