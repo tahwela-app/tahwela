@@ -1,4 +1,4 @@
-import os, subprocess, tempfile, shutil, uuid, io, re
+import os, tempfile, json, subprocess, shutil, uuid, io, re
 from flask import Flask, request, send_file, jsonify, send_from_directory
 from werkzeug.utils import secure_filename
 
@@ -213,6 +213,28 @@ def send_out(out, oe, base, src_size, suffix=""):
     resp.headers["X-Orig-Size"] = str(src_size); resp.headers["X-New-Size"] = str(os.path.getsize(out))
     resp.headers["Access-Control-Expose-Headers"] = "X-Orig-Size, X-New-Size, Content-Disposition"
     return resp
+
+
+@app.post("/api/cv")
+def api_cv():
+    from flask import jsonify
+    try:
+        d = request.get_json(force=True, silent=True) or {}
+    except Exception:
+        d = {}
+    if not str(d.get("name") or "").strip():
+        return jsonify({"ar": "اكتب الاسم أولاً", "en": "Name is required"}), 400
+    if len(json.dumps(d)) > 60000:
+        return jsonify(ERR["big"][0] and {"ar": ERR["big"][0], "en": ERR["big"][1]}), 400
+    import cv as cvmod
+    tmp = tempfile.mkdtemp()
+    out = os.path.join(tmp, "cv.pdf")
+    try:
+        cvmod.cv_pdf(d, out)
+    except Exception:
+        return jsonify({"ar": "تعذّر إنشاء السيرة الذاتية", "en": "Could not create the CV"}), 500
+    name = (str(d.get("name") or "CV").strip() or "CV")[:60]
+    return send_file(out, as_attachment=True, download_name=name + ".pdf", mimetype="application/pdf")
 
 @app.post("/api/convert/merge")
 def merge_pdfs():
