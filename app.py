@@ -481,6 +481,9 @@ def e_dgn2gis(src, out, fmt): _eng().gis_to_gis(src, out, fmt)
 def e_ifc2gis(src, out, fmt): _eng().ifc_to_gis(src, out, fmt)
 def e_dxf2dwg(src, out): _eng().dxf_to_dwg(src, out)
 def e_dgn2dwg(src, out): _eng().dgn_to_dwg(src, out)
+def e_dgn2dxf(src, out): _eng().dgn_to_dxf(src, out)
+def e_dwg2dgn(src, out): _eng().dwg_to_dgn(src, out)
+def e_dgn2dgn(src, out): _eng().dgn_to_dgn(src, out)
 GISX = ["geojson", "json", "kml", "gpkg", "zip"]
 def e_pptx2idml(src, out):
     import pptx2idml; pptx2idml.pptx_to_idml(src, out)
@@ -489,7 +492,8 @@ ENG_TOOLS = {
  "dwg-to-dxf": (["dwg"], "dxf", e_dwg2dxf), "dwg-to-pdf": (["dwg"], "pdf", e_dwg2pdf),
  "dxf-to-pdf": (["dxf"], "pdf", e_dxf2pdf), "dxf-to-dgn": (["dxf"], "dgn", e_dxf2dgn),
  "dxf-to-dwg": (["dxf"], "dwg", e_dxf2dwg),
- "dgn-to-dxf": (["dgn"], "dxf", e_gis2dxf), "dgn-to-dwg": (["dgn"], "dwg", e_dgn2dwg),
+ "dgn-to-dxf": (["dgn"], "dxf", e_dgn2dxf), "dgn-to-dwg": (["dgn"], "dwg", e_dgn2dwg),
+ "dwg-to-dgn": (["dwg"], "dgn", e_dwg2dgn), "dgn-to-dgn": (["dgn"], "dgn", e_dgn2dgn),
  "gis-to-dxf": (GISX, "dxf", e_gis2dxf), "gis-to-ifc": (GISX, "ifc", e_geo2ifc),
  "ifc-to-glb": (["ifc"], "glb", e_ifc2glb),
  # legacy ids kept for cached pages
