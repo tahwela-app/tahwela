@@ -34,6 +34,7 @@ footer{text-align:center;color:var(--m);font-size:13px;padding:20px}
 <body>
 <header><div class="logo">تحويلة · Tahwela</div><button class="lang" id="lb"></button></header>
 <div class="hero"><h1 id="h1"></h1><p id="sub"></p></div>
+<div class="tabs" id="grps"></div>
 <div class="tabs" id="tabs"></div>
 <div class="card">
  <label class="drop" id="drop"><b id="dt"></b><span class="hint" id="dh"></span>
@@ -58,13 +59,31 @@ const T={
   tools:{"pdf-to-word":"PDF to Word","word-to-pdf":"Word to PDF","pdf-to-excel":"PDF to Excel","excel-to-pdf":"Excel to PDF","image-to-3d":"Image to 3D","merge":"Merge PDF","split":"Split PDF","ppt-to-pdf":"PowerPoint to PDF","pdf-to-ppt":"PDF to PowerPoint","image-to-word":"Image to Word","image-to-excel":"Image to Excel","compress":"Compress"},
   hint:{"image-to-3d":"JPG or PNG photo of one object (chair, product...)","merge":"Choose 2 or more PDFs (order = order chosen)","split":"PDF file","ppt-to-pdf":"PPTX or PPT file","pdf-to-ppt":"PDF file (each page becomes a slide)","pdf-to-word":"PDF file (scanned or normal, Arabic and English)","image-to-word":"JPG or PNG with text","image-to-excel":"JPG or PNG with a table","word-to-pdf":"DOCX or DOC file","pdf-to-excel":"PDF with tables (scans use OCR)","excel-to-pdf":"XLSX or XLS file","compress":"PDF, JPG or PNG"}}};
 const ACC={"pdf-to-word":".pdf","word-to-pdf":".docx,.doc","pdf-to-excel":".pdf","excel-to-pdf":".xlsx,.xls","image-to-3d":".jpg,.jpeg,.png,.webp","merge":".pdf","split":".pdf","ppt-to-pdf":".pptx,.ppt","pdf-to-ppt":".pdf","image-to-word":".jpg,.jpeg,.png","image-to-excel":".jpg,.jpeg,.png","compress":".pdf,.jpg,.jpeg,.png"};
+
+const ENG=[
+["dwg-to-dxf","DWG إلى DXF","DWG to DXF",".dwg","ملف AutoCAD DWG","AutoCAD DWG file"],
+["dwg-to-pdf","DWG إلى PDF","DWG to PDF",".dwg","ملف AutoCAD DWG (المخطط يظهر بالأبيض والأسود)","AutoCAD DWG file (plotted black on white)"],
+["dwg-to-geojson","DWG إلى GIS","DWG to GIS (GeoJSON)",".dwg","ملف DWG (الإحداثيات تبقى كما هي، بدون نظام إسقاط)","DWG file (coordinates stay as drawn, no projection)"],
+["dxf-to-pdf","DXF إلى PDF","DXF to PDF",".dxf","ملف DXF","DXF file"],
+["dxf-to-geojson","DXF إلى GIS","DXF to GIS (GeoJSON)",".dxf","ملف DXF (خطوط ومضلعات ونقاط ونصوص)","DXF file (lines, polygons, points, text)"],
+["dxf-to-dgn","DXF إلى DGN","DXF to DGN",".dxf","ملف DXF (ينتج DGN إصدار 7، هندسة فقط)","DXF file (outputs DGN v7, geometry only)"],
+["dgn-to-dxf","DGN إلى DXF","DGN to DXF",".dgn","ملف MicroStation DGN إصدار 7 فقط (V8 غير مدعوم)","MicroStation DGN v7 only (V8 not supported)"],
+["dgn-to-geojson","DGN إلى GIS","DGN to GIS (GeoJSON)",".dgn","ملف MicroStation DGN إصدار 7 فقط","MicroStation DGN v7 only"],
+["geojson-to-dxf","GIS إلى DXF","GIS to DXF",".geojson,.json,.kml,.gpkg,.zip","GeoJSON أو KML أو GPKG أو Shapefile مضغوط (ZIP)","GeoJSON, KML, GPKG or zipped Shapefile"],
+["ifc-to-geojson","IFC (BIM) إلى GIS","IFC (BIM) to GIS",".ifc","ملف IFC (يعطي مسقط كل عنصر مع الدور والاسم)","IFC file (gives each element's footprint with floor and name)"],
+["geojson-to-ifc","GIS إلى IFC (BIM)","GIS to IFC (BIM)",".geojson,.json,.kml,.gpkg,.zip","مضلعات (مباني) تتحول إلى مجسمات IFC بارتفاع من الخصائص أو 3م","Polygons become extruded IFC blocks (height from properties, else 3 m)"],
+["ifc-to-glb","IFC إلى 3D","IFC to 3D (GLB)",".ifc","ملف IFC يتحول لنموذج 3D للعرض","IFC file to a viewable 3D model"]];
+const DOCS=Object.keys(T.ar.tools);let grp="docs";
+for(const e of ENG){T.ar.tools[e[0]]=e[1];T.en.tools[e[0]]=e[2];ACC[e[0]]=e[3];T.ar.hint[e[0]]=e[4];T.en.hint[e[0]]=e[5]}
+T.ar.g={docs:"مستندات وصور",eng:"هندسة (CAD / BIM / GIS)"};T.en.g={docs:"Documents & images",eng:"Engineering (CAD / BIM / GIS)"};
 let files=[];let L=localStorage.tw||((navigator.language||"").startsWith("ar")?"ar":"en"),tool="pdf-to-word",file=null;
 const $=i=>document.getElementById(i);
 function kb(n){return n>1048576?(n/1048576).toFixed(2)+" MB":Math.round(n/1024)+" KB"}
 function render(){const t=T[L];document.documentElement.lang=L;document.documentElement.dir=L=="ar"?"rtl":"ltr";
  $("h1").textContent=t.h1;$("sub").textContent=t.sub;$("dt").textContent=t.drop;$("go").textContent=t.go;$("ft").textContent=t.ft;$("lb").textContent=t.lb;
  $("dh").textContent=t.hint[tool];$("file").accept=ACC[tool];$("file").multiple=tool=="merge";$("rng").style.display=tool=="split"?"flex":"none";$("fmt3").style.display=tool=="image-to-3d"?"block":"none";$("n3").style.display=tool=="image-to-3d"?"block":"none";$("n3").textContent=t.n3;if(tool=="image-to-3d"){$("ft").textContent=t.ft3;$("sub").textContent=L=="ar"?"مجاني. بدون تسجيل.":"Free. No sign-up."}$("lfm").textContent=t.fmt;$("lf").textContent=t.from;$("lt").textContent=t.to;
- $("tabs").innerHTML="";for(const k in t.tools){const b=document.createElement("button");b.className="tab"+(k==tool?" on":"");b.textContent=t.tools[k];b.onclick=()=>{tool=k;file=null;files=[];$("fname").textContent="";$("msg").innerHTML="";$("go").disabled=true;$("file").value="";render()};$("tabs").appendChild(b)}}
+ $("grps").innerHTML="";for(const g of ["docs","eng"]){const b=document.createElement("button");b.className="tab"+(g==grp?" on":"");b.style.borderRadius="20px";b.textContent=t.g[g];b.onclick=()=>{grp=g;tool=g=="docs"?"pdf-to-word":ENG[0][0];file=null;files=[];$("fname").textContent="";$("msg").innerHTML="";$("go").disabled=true;$("file").value="";render()};$("grps").appendChild(b)}
+ $("tabs").innerHTML="";for(const k in t.tools){if((ENG.some(e=>e[0]==k)?"eng":"docs")!=grp)continue;const b=document.createElement("button");b.className="tab"+(k==tool?" on":"");b.textContent=t.tools[k];b.onclick=()=>{tool=k;file=null;files=[];$("fname").textContent="";$("msg").innerHTML="";$("go").disabled=true;$("file").value="";render()};$("tabs").appendChild(b)}}
 $("lb").onclick=()=>{L=L=="ar"?"en":"ar";localStorage.tw=L;render()};
 function pick(f){file=f;$("fname").textContent=f?f.name:"";$("go").disabled=!f;$("msg").innerHTML=""}
 function pickMany(fl){files=files.concat([...fl]);$("fname").innerHTML=files.map((f,i)=>(i+1)+". "+f.name).join("<br>");$("go").disabled=files.length<2;$("msg").innerHTML="";$("file").value=""}
