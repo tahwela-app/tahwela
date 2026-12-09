@@ -110,8 +110,18 @@ function pickMany(fl){files=files.concat([...fl]);$("fname").innerHTML=files.map
 $("file").onchange=e=>{if(tool=="merge")pickMany(e.target.files);else pick(e.target.files[0])};
 const d=$("drop");d.ondragover=e=>{e.preventDefault();d.classList.add("over")};d.ondragleave=()=>d.classList.remove("over");
 d.ondrop=e=>{e.preventDefault();d.classList.remove("over");if(tool=="merge")pickMany(e.dataTransfer.files);else pick(e.dataTransfer.files[0])};
+const HEAVY=["dwg-to-dxf","dwg-to-pdf","dwg-to-geojson","dxf-to-pdf","dxf-to-geojson","dxf-to-dgn","dgn-to-dxf","dgn-to-geojson","geojson-to-dxf","ifc-to-geojson","ifc-to-glb","geojson-to-ifc","pptx-to-idml"];
 $("go").onclick=async()=>{const t=T[L];$("go").disabled=true;$("msg").innerHTML='<span class="spin"></span>'+t.busy;
- try{const fd=new FormData();if(tool=="merge")files.forEach(f=>fd.append("file",f));else fd.append("file",file);if(tool=="image-to-3d")fd.append("format",$("fm").value);if(tool=="split"){fd.append("from",$("pf").value);fd.append("to",$("pt").value)}const r=await fetch("/api/convert/"+tool,{method:"POST",body:fd});
+ try{const fd=new FormData();if(tool=="merge")files.forEach(f=>fd.append("file",f));else fd.append("file",file);if(tool=="image-to-3d")fd.append("format",$("fm").value);if(tool=="split"){fd.append("from",$("pf").value);fd.append("to",$("pt").value)}
+  let r;
+  if(HEAVY.indexOf(tool)>=0){
+   const r0=await fetch("/api/convert/"+tool+"?bg=1",{method:"POST",body:fd});
+   if(!r0.ok){let j={};try{j=await r0.json()}catch(e){}$("msg").innerHTML='<span class="bad">'+(j[L]||t.net)+'</span>';$("go").disabled=false;return}
+   const jb=await r0.json();let st="running",n=0;
+   while(st==="running"&&n<240){await new Promise(s=>setTimeout(s,2500));n++;const jr=await fetch("/api/job/"+jb.job);const jj=await jr.json();if(jj.status==="error"){$("msg").innerHTML='<span class="bad">'+(jj[L]||t.net)+'</span>';$("go").disabled=false;return}st=jj.status}
+   if(st!=="done"){$("msg").innerHTML='<span class="bad">'+t.net+'</span>';$("go").disabled=false;return}
+   r=await fetch("/api/job/"+jb.job+"/download");
+  }else{r=await fetch("/api/convert/"+tool,{method:"POST",body:fd})}
   if(!r.ok){let j={};try{j=await r.json()}catch(e){}$("msg").innerHTML='<span class="bad">'+(j[L]||t.net)+'</span>';$("go").disabled=false;return}
   const blob=await r.blob();const cd=r.headers.get("Content-Disposition")||"";const m=/filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(cd);const name=m?decodeURIComponent(m[1]):"file";
   const url=URL.createObjectURL(blob);let extra="";
