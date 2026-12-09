@@ -18,6 +18,9 @@ ERR = {
  "toomany40": ("الملف أكثر من 40 صفحة. قسّمه أولاً", "More than 40 pages. Please split it first"),
  "quota3d": ("وصلنا للحد المجاني اليومي لخدمة 3D. جرّب لاحقاً (بعد ساعات)", "The free daily 3D quota is used up. Please try again in a few hours"),
  "fail3d": ("خدمة 3D المجانية مشغولة أو لم تقرأ الصورة. جرّب صورة أوضح لجسم واحد", "The free 3D service is busy or could not read the image. Try a clearer photo of one object"),
+ "cadfail": ("تعذّر قراءة ملف الرسم. قد يكون الإصدار غير مدعوم (مثل DGN V8 أو DWG جديد جداً) أو الملف تالف", "Could not read this drawing. The version may be unsupported (for example DGN V8 or a very new DWG) or the file is damaged"),
+ "cadempty": ("لم أجد عناصر رسم قابلة للتحويل في الملف", "No convertible drawing elements were found in this file"),
+ "cadbig": ("الملف كبير على الاستضافة المجانية (IFC حتى 15 ميجا، ورسومات حتى 300 ألف عنصر)", "File is too large for the free host (IFC up to 15 MB, drawings up to 300k elements)"),
  "scan": ("هذا الملف ممسوح ضوئياً (صور) ولا يحتوي نصاً، لا يمكن تحويله بدقة", "This PDF looks scanned (images only, no text); it cannot be converted accurately"),
 }
 def err(code, status=400):
@@ -294,6 +297,39 @@ def do_image_to_3d_route():
 @app.post("/api/convert/image-to-3d")
 def image_to_3d(): return do_image_to_3d_route()
 
+import threading
+_HEAVY = threading.Lock()
+def heavy(fn):
+    def w(src, out):
+        with _HEAVY: return fn(src, out)
+    return w
+
+def _eng():
+    import eng; return eng
+def _d(out): return os.path.dirname(out)
+def e_dwg2dxf(src, out): _eng().dwg_to_dxf(src, out)
+def e_dxf2pdf(src, out): _eng().dxf_render(src, out, "pdf")
+def e_dwg2pdf(src, out):
+    t = os.path.join(_d(out), "t.dxf"); _eng().dwg_to_dxf(src, t); _eng().dxf_render(t, out, "pdf")
+def e_dxf2geo(src, out): _eng().dxf_to_geojson(src, out)
+def e_dwg2geo(src, out):
+    t = os.path.join(_d(out), "t.dxf"); _eng().dwg_to_dxf(src, t); _eng().dxf_to_geojson(t, out)
+def e_gis2dxf(src, out): _eng().gis_to_dxf(src, out)
+def e_gis2geo(src, out): _eng().gis_to_geojson(src, out)
+def e_dxf2dgn(src, out): _eng().dxf_to_dgn(src, out)
+def e_ifc2geo(src, out): _eng().ifc_to_geojson(src, out)
+def e_ifc2glb(src, out): _eng().ifc_to_glb(src, out, "glb")
+def e_geo2ifc(src, out): _eng().geojson_to_ifc(src, out)
+GISX = ["geojson", "json", "kml", "gpkg", "zip"]
+ENG_TOOLS = {
+ "dwg-to-dxf": (["dwg"], "dxf", e_dwg2dxf), "dwg-to-pdf": (["dwg"], "pdf", e_dwg2pdf), "dwg-to-geojson": (["dwg"], "geojson", e_dwg2geo),
+ "dxf-to-pdf": (["dxf"], "pdf", e_dxf2pdf), "dxf-to-geojson": (["dxf"], "geojson", e_dxf2geo), "dxf-to-dgn": (["dxf"], "dgn", e_dxf2dgn),
+ "dgn-to-dxf": (["dgn"], "dxf", e_gis2dxf), "dgn-to-geojson": (["dgn"], "geojson", e_gis2geo),
+ "geojson-to-dxf": (GISX, "dxf", e_gis2dxf),
+ "ifc-to-geojson": (["ifc"], "geojson", e_ifc2geo), "ifc-to-glb": (["ifc"], "glb", e_ifc2glb), "geojson-to-ifc": (GISX, "ifc", e_geo2ifc),
+}
+ENG_TOOLS = {k: (a, b, heavy(c)) for k, (a, b, c) in ENG_TOOLS.items()}
+
 TOOLS = {
  "pdf-to-word":  (["pdf"], "docx", do_pdf2word),
  "word-to-pdf":  (["docx", "doc"], "pdf", do_word2pdf),
@@ -305,8 +341,10 @@ TOOLS = {
  "image-to-excel": (["jpg", "jpeg", "png"], "xlsx", ocr_to_xlsx),
  "compress":     (["pdf", "jpg", "jpeg", "png"], None, do_compress),
 }
-MIME = {"glb":"model/gltf-binary","obj":"text/plain","stl":"model/stl","pptx":"application/vnd.openxmlformats-officedocument.presentationml.presentation","pdf":"application/pdf","docx":"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+MIME = {"dxf":"application/dxf","dgn":"application/octet-stream","ifc":"application/x-step","geojson":"application/geo+json","glb":"model/gltf-binary","obj":"text/plain","stl":"model/stl","pptx":"application/vnd.openxmlformats-officedocument.presentationml.presentation","pdf":"application/pdf","docx":"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "xlsx":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","jpg":"image/jpeg","jpeg":"image/jpeg","png":"image/png"}
+
+TOOLS.update(ENG_TOOLS)
 
 @app.post("/api/convert/<tool>")
 def convert(tool):
