@@ -2,10 +2,22 @@
 import os, json, math, subprocess, shutil, tempfile
 
 # ---------- DWG <-> DXF (LibreDWG) ----------
+def _child_limits():
+    """Cap a converter child so a heavy file fails instead of OOM-killing the container."""
+    import resource
+    resource.setrlimit(resource.RLIMIT_AS, (350 * 1024 * 1024, 350 * 1024 * 1024))
+    resource.setrlimit(resource.RLIMIT_CPU, (140, 140))
+
 def dwg_to_dxf(src, out):
     d = os.path.dirname(out)
-    r = subprocess.run(["dwg2dxf", "-y", "-o", out, src], capture_output=True, timeout=150)
+    try:
+        r = subprocess.run(["dwg2dxf", "-y", "-o", out, src], capture_output=True, timeout=150, preexec_fn=_child_limits)
+    except subprocess.TimeoutExpired:
+        raise ValueError("cadcomplex")
     if not os.path.exists(out) or os.path.getsize(out) < 200:
+        # Killed by a signal (memory/cpu cap) = too heavy; plain error = unreadable file.
+        if getattr(r, "returncode", 0) and r.returncode < 0:
+            raise ValueError("cadcomplex")
         raise ValueError("cadfail")
 
 # ---------- DXF reading / rendering (ezdxf) ----------
