@@ -331,8 +331,23 @@ def api_cv_preview(tpl):
 @app.post("/api/cv")
 def api_cv():
     from flask import jsonify
+    photo_path = None
     try:
-        d = request.get_json(force=True, silent=True) or {}
+        if request.content_type and "multipart/form-data" in request.content_type:
+            d = json.loads(request.form.get("data") or "{}")
+            pf = request.files.get("photo")
+            if pf and pf.filename:
+                raw = pf.read()
+                if len(raw) > 5 * 1024 * 1024:
+                    return jsonify({"ar": "الصورة كبيرة جداً (الحد 5 ميجابايت)", "en": "Photo too large (5 MB max)"}), 400
+                import io
+                from PIL import Image
+                im = Image.open(io.BytesIO(raw)); im.verify()
+                tmp_p = tempfile.mkdtemp()
+                photo_path = os.path.join(tmp_p, "photo" + (os.path.splitext(secure_filename(pf.filename))[1].lower() or ".jpg"))
+                with open(photo_path, "wb") as fh: fh.write(raw)
+        else:
+            d = request.get_json(force=True, silent=True) or {}
     except Exception:
         d = {}
     if not str(d.get("name") or "").strip():
@@ -343,7 +358,7 @@ def api_cv():
     tmp = tempfile.mkdtemp()
     out = os.path.join(tmp, "cv.pdf")
     try:
-        cvmod.cv_pdf(d, out, str(d.get("tpl") or "classic")[:20])
+        cvmod.cv_pdf(d, out, str(d.get("tpl") or "classic")[:20], photo_path=photo_path)
     except Exception:
         return jsonify({"ar": "تعذّر إنشاء السيرة الذاتية", "en": "Could not create the CV"}), 500
     name = (str(d.get("name") or "CV").strip() or "CV")[:60]
