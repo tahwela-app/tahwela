@@ -759,6 +759,7 @@ def dxf_to_dgn(src, out, max_entities=300000):
         lw = getattr(e.dxf, "lineweight", 0) or 0
         w = max(0, min(31, int(round(lw / 5.0)))) if lw > 0 else 0
         return {"level": lvl(e.dxf.layer), "color": dgn_color(e), "line_weight": w}
+    written = [0]
     def chunked_write(pts, closed, at):
         # V7 elements hold at most 101 vertices: chain 100-vertex segments (1-point overlap)
         if closed and len(pts) >= 3 and len(pts) <= 101:
@@ -775,7 +776,13 @@ def dxf_to_dgn(src, out, max_entities=300000):
         if closed:
             ms.add_line_string([pts[-1], pts[0]], dgnattribs=at)
     n = 0
-    for e in edoc.modelspace():
+    def _safe_entities():
+        it = iter(edoc.modelspace())
+        while True:
+            try: yield next(it)
+            except StopIteration: return
+            except Exception: continue  # entity failed to load (ACIS/proxy data): skip
+    for e in _safe_entities():
         n += 1
         if n > max_entities: raise ValueError("cadbig")
         t = e.dxftype()
@@ -843,7 +850,7 @@ def dxf_to_dgn(src, out, max_entities=300000):
                         continue
         except Exception:
             continue
-    if n == 0: raise ValueError("cadempty")
+    if len(ms) == 0: raise ValueError("cadempty")
     d.saveas(out)
     if not os.path.exists(out) or os.path.getsize(out) < 100: raise ValueError("cadfail")
 
