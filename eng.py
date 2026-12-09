@@ -239,17 +239,6 @@ def gis_to_dxf(src, out, dxfversion="R2010"):
     feats = read_gis(src)
     _feats_to_dxf(feats, out, dxfversion)
 
-def dxf_to_dgn(src, out):
-    """DXF geometry -> MicroStation DGN v7 through GDAL's DGN writer (v7 only)."""
-    import pyogrio.raw, numpy as np
-    from shapely import wkb
-    feats = dxf_to_features(src)
-    feats = [(g, p) for g, p in feats if p["type"] not in ("TEXT", "MTEXT")]
-    if not feats: raise ValueError("cadempty")
-    geoms = np.array([wkb.dumps(g) for g, _ in feats], dtype=object)
-    pyogrio.raw.write(out, geoms, [], [], layer="elements", driver="DGN", geometry_type="Unknown", crs=None)
-    if not os.path.exists(out) or os.path.getsize(out) < 100: raise ValueError("cadfail")
-
 # ---------- GIS writers: Shapefile / File GDB / GeoPackage / KML / GeoJSON ----------
 GIS_OUT_FMTS = ("shp", "gdb", "gpkg", "kml", "geojson")
 _GIS_DRIVERS = {"shp": "ESRI Shapefile", "gdb": "OpenFileGDB", "gpkg": "GPKG", "kml": "KML"}
@@ -507,11 +496,372 @@ def dxf_to_dwg(src, out):
     raise ValueError("cadfail")
 
 def dgn_to_dwg(src, out):
-    """DGN (v7 via GDAL, v8 via ezdgn) -> DXF R12 -> DWG r2000."""
-    feats = read_gis(src)
-    tmp = os.path.join(os.path.dirname(out), "t_r12.dxf")
-    _feats_to_dxf(feats, tmp, dxfversion="R12")
+    """DGN -> DWG r2000. V8 goes through the high-fidelity DXF writer (3D, colors, levels,
+    text styles, shared cells); V7 through the GIS feature path."""
+    tmp = os.path.join(os.path.dirname(out), "t_hi.dxf")
+    dgn_to_dxf(src, tmp)
     dxf_to_dwg(tmp, out)
+
+# ---------- DGN V8 high-fidelity DXF writer ----------
+_DGN2INSUNITS = {"m": 6, "mm": 4, "cm": 5, "km": 8, "in": 1, "ft": 2, "mi": 3, "yd": 10, "u": 0}
+# MicroStation's 8 standard line styles -> DXF linetype dash patterns (approximation).
+_DGN_LT = {
+    1: ("DGN1_DOTTED", [0.0, -0.25]),
+    2: ("DGN2_MEDDASH", [0.5, -0.25]),
+    3: ("DGN3_LONGDASH", [1.0, -0.25]),
+    4: ("DGN4_DOTDASH", [0.5, -0.2, 0.0, -0.2]),
+    5: ("DGN5_SHORTDASH", [0.25, -0.25]),
+    6: ("DGN6_DASH2DOT", [0.5, -0.2, 0.0, -0.2, 0.0, -0.2]),
+    7: ("DGN7_LONGSHORT", [1.0, -0.2, 0.25, -0.2]),
+}
+
+def _dgn_palette():
+    try:
+        from ezdgn.plotting import _DEFAULT_V7_COLORS
+        return [tuple(int(c) for c in rgb) for rgb in _DEFAULT_V7_COLORS]
+    except Exception:
+        return []
+
+def _dgn_rgb(idx, ct):
+    if ct is not None:
+        try:
+            c = ct[idx]
+            return tuple(int(v) for v in c[:3])
+        except Exception:
+            pass
+    pal = _dgn_palette()
+    if 0 <= idx < len(pal):
+        return pal[idx]
+    return None
+
+def _san_layer(name):
+    import re as _re
+    s = _re.sub(r'[<>/\\":;?*|=,`]', "_", str(name or "")).strip() or "0"
+    return s[:120]
+
+def dgnv8_to_dxf(src, out, max_entities=300000):
+    """DGN V8 -> DXF R2010 with maximum fidelity: 3D kept, level names as layers, true colors
+    from the file's color table (or the standard MicroStation palette), line weights, the 8
+    standard line styles as DXF linetypes (approximate patterns), text with height/rotation/font
+    styles, shared cells as BLOCK/INSERT (exploded when the transform is skewed). Dimensions,
+    hatches, multi-lines, references and other element kinds ezdgn does not decode are skipped."""
+    import ezdgn, ezdxf, math as _m
+    try:
+        doc = ezdgn.open_document(src)
+    except Exception:
+        raise ValueError("cadfail")
+    if not hasattr(doc, "models"):
+        raise ValueError("cadfail")
+    ct = getattr(doc, "color_table", None)
+    lvl_by_id = {}
+    try:
+        for l in doc.levels:
+            lvl_by_id[l.level_id] = l
+    except Exception:
+        pass
+    d = ezdxf.new("R2010")
+    msp = d.modelspace()
+    for _code, (ltname, pat) in _DGN_LT.items():
+        if ltname not in d.linetypes:
+            d.linetypes.add(ltname, pattern=[abs(sum(pat)) + 0.001] + pat, description="MicroStation style (approx)")
+    def p3(p):
+        v = getattr(p, "master", None) or getattr(p, "uor", None)
+        try:
+            return (float(v[0]), float(v[1]), float(v[2]))
+        except Exception:
+            return (float(v[0]), float(v[1]), 0.0)
+    def elem_attribs(e):
+        ch = e.common
+        lvl = lvl_by_id.get(ch.level)
+        color_idx, weight, style = ch.color_index, ch.line_weight, ch.line_style
+        if lvl is not None:
+            if color_idx is None or color_idx > 255: color_idx = lvl.color_index
+            if weight is None or weight > 31: weight = lvl.line_weight
+            if style is None or style > 7: style = lvl.line_style
+        lname = _san_layer(lvl.name) if lvl is not None and lvl.name else "Level_%s" % (ch.level or 0)
+        if lname not in d.layers:
+            la = {"lineweight": max(0, min(int(weight or 0), 24)) * 5}
+            rgb = _dgn_rgb(color_idx or 0, ct)
+            if rgb: la["true_color"] = (rgb[0] << 16) + (rgb[1] << 8) + rgb[2]
+            d.layers.add(lname, **la)
+        at = {"layer": lname}
+        rgb = _dgn_rgb(color_idx or 0, ct)
+        if rgb: at["true_color"] = (rgb[0] << 16) + (rgb[1] << 8) + rgb[2]
+        if weight: at["lineweight"] = max(0, min(int(weight), 24)) * 5
+        if style and style in _DGN_LT: at["linetype"] = _DGN_LT[style][0]
+        return at
+    def poly(ms, pts, closed, at):
+        if len(pts) < 2: return
+        if any(abs(p[2]) > 1e-12 for p in pts):
+            ms.add_polyline3d(pts, close=closed, dxfattribs=at)
+        else:
+            ms.add_lwpolyline([(p[0], p[1]) for p in pts], close=closed, dxfattribs=at)
+    def decompose(tf, o):
+        (a, b), (c, dd) = tf[0], tf[1]
+        xs, ys = _m.hypot(a, b), _m.hypot(c, dd)
+        if xs < 1e-12 or ys < 1e-12: return None
+        if abs(a * c + b * dd) > 1e-6 * xs * ys: return None  # skewed
+        return xs, ys, _m.degrees(_m.atan2(b, a)), o
+    def emit(ents, model, ms, base=(0.0, 0.0, 0.0), tf2d=None, depth=0, n=[0]):
+        for e in ents:
+            n[0] += 1
+            if n[0] > max_entities: raise ValueError("cadbig")
+            t = e.dxftype(); dd = e.data
+            try:
+                at = elem_attribs(e)
+                def off(p):
+                    x, y, z = p3(p)
+                    if tf2d is not None:
+                        x, y = tf2d[0]*x + tf2d[1]*y + tf2d[4], tf2d[2]*x + tf2d[3]*y + tf2d[5]
+                    return (x - base[0], y - base[1], z - base[2])
+                if t == "LINE":
+                    v = dd.vertices
+                    ms.add_line(off(v[0]), off(v[1]), dxfattribs=at)
+                elif t in ("LINE_STRING", "CURVE", "POINT_STRING"):
+                    poly(ms, [off(p) for p in dd.vertices], False, at)
+                elif t == "SHAPE":
+                    poly(ms, [off(p) for p in dd.vertices], True, at)
+                elif t in ("ELLIPSE", "ARC"):
+                    c = off(dd.center)
+                    a = dd.primary_axis_master or 0.0; b = dd.secondary_axis_master or 0.0
+                    rot = _m.radians(dd.rotation_degrees or 0.0)
+                    if a <= 0 or b <= 0: continue
+                    if b > a:  # DGN primary axis can be the minor one; DXF needs major first
+                        a, b = b, a
+                        rot += _m.pi / 2
+                        pshift = _m.pi / 2  # params measured from the primary axis
+                    else:
+                        pshift = 0.0
+                    if abs(a - b) < 1e-9 * max(a, b):
+                        if t == "ELLIPSE":
+                            ms.add_circle(c, a, dxfattribs=at)
+                        else:
+                            s = dd.start_angle_degrees or 0.0; sw = dd.sweep_angle_degrees or 360.0
+                            ms.add_arc(c, a, s, s + sw, dxfattribs=at)
+                    else:
+                        major = (a * _m.cos(rot), a * _m.sin(rot), 0.0)
+                        kw = {}
+                        if t == "ARC":
+                            kw["start_param"] = _m.radians(dd.start_angle_degrees or 0.0) + pshift
+                            kw["end_param"] = _m.radians((dd.start_angle_degrees or 0.0) + (dd.sweep_angle_degrees or 360.0)) + pshift
+                        ms.add_ellipse(c, major_axis=major, ratio=b / a, dxfattribs=at, **kw)
+                elif t == "TEXT":
+                    txt = dd.text or ""
+                    if not txt.strip(): continue
+                    h = dd.height_master or 1.0
+                    fid = dd.font_id or 0
+                    sname = "DGNF%s" % fid
+                    if sname not in d.styles: d.styles.add(sname, font="txt.shx")
+                    at2 = dict(at); at2["style"] = sname; at2["rotation"] = dd.rotation_degrees or 0.0
+                    te = ms.add_text(txt, height=h, dxfattribs=at2)
+                    te.set_placement(off(dd.origin))
+                elif t == "CELL":
+                    if depth < 8:
+                        ctf = tuple(dd.transform) if dd.transform else None
+                        o = p3(dd.origin) if dd.origin else (0.0, 0.0, 0.0)
+                        comb = (ctf[0], ctf[1], ctf[2], ctf[3], ctf[4] + o[0], ctf[5] + o[1]) if ctf and len(ctf) >= 6 else None
+                        if tf2d is not None and comb is not None:
+                            comb = (tf2d[0]*comb[0] + tf2d[1]*comb[2], tf2d[0]*comb[1] + tf2d[1]*comb[3],
+                                    tf2d[2]*comb[0] + tf2d[3]*comb[2], tf2d[2]*comb[1] + tf2d[3]*comb[3],
+                                    tf2d[0]*comb[4] + tf2d[1]*comb[5] + tf2d[4], tf2d[2]*comb[4] + tf2d[3]*comb[5] + tf2d[5])
+                        emit(list(model.children(e)), model, ms, base, comb, depth + 1, n)
+                elif t == "SHARED_CELL_DEFINITION":
+                    name = _san_layer(dd.name or "CELL")
+                    if name not in d.blocks:
+                        blk = d.blocks.new(name=name)
+                        bo = p3(dd.origin) if dd.origin else (0.0, 0.0, 0.0)
+                        emit(list(model.children(e)), model, blk, bo, None, depth + 1, n)
+                elif t == "SHARED_CELL_INSTANCE":
+                    name = _san_layer(dd.name or "CELL")
+                    tfm = tuple(dd.transform) if dd.transform else None
+                    o = p3(dd.origin) if dd.origin else (0.0, 0.0, 0.0)
+                    dec = decompose(tfm, o) if tfm and len(tfm) >= 2 else None
+                    if dec and name in d.blocks:
+                        xs, ys, rot, oo = dec
+                        at2 = dict(at); at2["xscale"] = xs; at2["yscale"] = ys; at2["rotation"] = rot
+                        ms.add_blockref(name, (oo[0], oo[1], oo[2]), dxfattribs=at2)
+                    else:  # skewed transform or missing definition: explode
+                        exploded = False
+                        if depth < 8:
+                            for de in model.entities:
+                                if de.dxftype() == "SHARED_CELL_DEFINITION" and _san_layer(de.data.name or "CELL") == name:
+                                    comb = (tfm[0][0], tfm[0][1], tfm[1][0], tfm[1][1], o[0], o[1]) if tfm else None
+                                    emit(list(model.children(de)), model, ms, base, comb, depth + 1, n)
+                                    exploded = True
+                                    break
+                        if not exploded:  # definition lives in an external cell library: keep at least the anchor
+                            ms.add_point((o[0], o[1], o[2]), dxfattribs=at)
+                elif t in ("COMPLEX_CHAIN", "COMPLEX_SHAPE", "TEXT_NODE"):
+                    if depth < 8:
+                        emit(list(model.children(e)), model, ms, base, tf2d, depth + 1, n)
+                elif t == "BSPLINE_CURVE":
+                    pts = []
+                    for ch2 in model.children(e):
+                        cd = ch2.data
+                        cv = getattr(cd, "vertices", None) if cd else None
+                        if cv: pts.extend(off(p) for p in cv)
+                        else:
+                            an = getattr(cd, "anchor", None) if cd else None
+                            if an is not None: pts.append(off(an))
+                    poly(ms, pts, False, at)
+            except ValueError:
+                raise
+            except Exception:
+                continue
+    total = [0]
+    for model in doc.models:
+        try:
+            mu = (model.metadata.master_unit or "").lower()
+            if mu in _DGN2INSUNITS and _DGN2INSUNITS[mu]:
+                d.header["$INSUNITS"] = _DGN2INSUNITS[mu]
+        except Exception:
+            pass
+        emit(list(model.entities), model, msp, (0.0, 0.0, 0.0), None, 0, total)
+    if total[0] == 0: raise ValueError("cadempty")
+    d.saveas(out)
+
+def dgn_to_dxf(src, out):
+    """DGN -> DXF. V8 via the high-fidelity writer; V7 via the GDAL feature path."""
+    if _is_v8_dgn(src):
+        dgnv8_to_dxf(src, out)
+    else:
+        feats = read_gis(src)
+        _feats_to_dxf(feats, out, dxfversion="R2010")
+
+_ACI2DGN = {0: 0, 1: 3, 2: 4, 3: 2, 4: 6, 5: 1, 6: 5, 7: 0}
+def dxf_to_dgn(src, out, max_entities=300000):
+    """DXF -> MicroStation DGN v7 via ezdgn's native writer (no ODA). Levels 1-63 (layer names
+    are numbered, V7 has no named levels), colors mapped to the DGN palette, line weights scaled,
+    text kept with height/rotation. 3D is flattened to 2D (V7 2D seed). V8 DGN writing does not
+    exist in any free component; MicroStation opens V7 and can Save As V8."""
+    import ezdgn, math as _m
+    edoc = _open_dxf(src)
+    d = ezdgn.new()
+    ms = d.modelspace()
+    lvlmap = {}
+    def lvl(name):
+        if name not in lvlmap: lvlmap[name] = (len(lvlmap) % 62) + 1
+        return lvlmap[name]
+    def dgn_color(e):
+        tc = getattr(e.dxf, "true_color", None)
+        pal = _dgn_palette()
+        if tc is not None and pal:
+            r, g, b = (tc >> 16) & 255, (tc >> 8) & 255, tc & 255
+            best, bd = 0, 1e18
+            for i, (pr, pg, pb) in enumerate(pal):
+                dd = (pr - r) ** 2 + (pg - g) ** 2 + (pb - b) ** 2
+                if dd < bd: best, bd = i, dd
+            return best
+        aci = getattr(e.dxf, "color", 256) or 256
+        if aci in (256, 257): return 0
+        return _ACI2DGN.get(aci, aci if 0 <= aci <= 255 else 0)
+    def attrs(e):
+        lw = getattr(e.dxf, "lineweight", 0) or 0
+        w = max(0, min(31, int(round(lw / 5.0)))) if lw > 0 else 0
+        return {"level": lvl(e.dxf.layer), "color": dgn_color(e), "line_weight": w}
+    def chunked_write(pts, closed, at):
+        # V7 elements hold at most 101 vertices: chain 100-vertex segments (1-point overlap)
+        if closed and len(pts) >= 3 and len(pts) <= 101:
+            ms.add_shape(pts, dgnattribs=at)
+            return
+        if len(pts) <= 101:
+            ms.add_line_string(pts, dgnattribs=at)
+            return
+        i = 0
+        while i < len(pts) - 1:
+            seg = pts[i:i + 101]
+            if len(seg) >= 2: ms.add_line_string(seg, dgnattribs=at)
+            i += 100
+        if closed:
+            ms.add_line_string([pts[-1], pts[0]], dgnattribs=at)
+    n = 0
+    for e in edoc.modelspace():
+        n += 1
+        if n > max_entities: raise ValueError("cadbig")
+        t = e.dxftype()
+        try:
+            if t == "LINE":
+                s, en = e.dxf.start, e.dxf.end
+                ms.add_line((s.x, s.y), (en.x, en.y), dgnattribs=attrs(e))
+            elif t == "LWPOLYLINE":
+                pts = [(p[0], p[1]) for p in e.get_points("xy")]
+                if len(pts) >= 2: chunked_write(pts, e.closed, attrs(e))
+            elif t == "POLYLINE":
+                pts = [(v.dxf.location.x, v.dxf.location.y) for v in e.vertices]
+                if len(pts) >= 2: chunked_write(pts, e.is_closed, attrs(e))
+            elif t == "CIRCLE":
+                ms.add_circle((e.dxf.center.x, e.dxf.center.y), e.dxf.radius, dgnattribs=attrs(e))
+            elif t == "ARC":
+                c = e.dxf.center
+                sweep = (e.dxf.end_angle - e.dxf.start_angle) % 360.0 or 360.0
+                ms.add_arc((c.x, c.y), e.dxf.radius, e.dxf.radius, start_angle=e.dxf.start_angle,
+                           sweep_angle=sweep, dgnattribs=attrs(e))
+            elif t == "ELLIPSE":
+                c = e.dxf.center; mj = e.dxf.major_axis
+                a = _m.hypot(mj[0], mj[1]); b = a * e.dxf.ratio
+                rot = _m.degrees(_m.atan2(mj[1], mj[0]))
+                sp, ep = e.dxf.start_param, e.dxf.end_param
+                if abs((ep - sp) % (2 * _m.pi)) < 1e-6:
+                    ms.add_ellipse((c.x, c.y), a, b, rotation=rot, dgnattribs=attrs(e))
+                else:  # elliptical arc: approximate with a polyline
+                    pts = []
+                    for i in range(33):
+                        tt = sp + (ep - sp) * i / 32
+                        x, y = a * _m.cos(tt), b * _m.sin(tt)
+                        rr = _m.radians(rot)
+                        pts.append((c.x + x * _m.cos(rr) - y * _m.sin(rr), c.y + x * _m.sin(rr) + y * _m.cos(rr)))
+                    ms.add_line_string(pts, dgnattribs=attrs(e))
+            elif t == "POINT":
+                p = e.dxf.location
+                ms.add_line_string([(p.x, p.y), (p.x, p.y)], dgnattribs=attrs(e))  # v7 has no plain point: degenerate segment
+            elif t == "SPLINE":
+                try: pts = [(p[0], p[1]) for p in e.flattening(0.1)]
+                except Exception: pts = [(p[0], p[1]) for p in e.control_points]
+                if len(pts) >= 2: ms.add_line_string(pts, dgnattribs=attrs(e))
+            elif t in ("TEXT", "MTEXT"):
+                txt = e.dxf.text if t == "TEXT" else e.plain_text()
+                if not str(txt).strip(): continue
+                ins = e.dxf.insert
+                h = getattr(e.dxf, "height", 1.0) or 1.0
+                rot = getattr(e.dxf, "rotation", 0.0) or 0.0
+                ms.add_text(str(txt)[:255], (ins.x, ins.y), height=h, rotation=rot,
+                            errors="replace", dgnattribs=attrs(e))
+            elif t == "INSERT":
+                for ve in e.virtual_entities():
+                    # explode one level; recurse by re-dispatching on the virtual entity
+                    try:
+                        vt = ve.dxftype()
+                        if vt == "LINE":
+                            s, en = ve.dxf.start, ve.dxf.end
+                            ms.add_line((s.x, s.y), (en.x, en.y), dgnattribs=attrs(ve))
+                        elif vt in ("LWPOLYLINE", "POLYLINE"):
+                            pts = ([(p[0], p[1]) for p in ve.get_points("xy")] if vt == "LWPOLYLINE"
+                                   else [(v.dxf.location.x, v.dxf.location.y) for v in ve.vertices])
+                            closed = ve.closed if vt == "LWPOLYLINE" else ve.is_closed
+                            if len(pts) >= 2: chunked_write(pts, closed, attrs(ve))
+                    except Exception:
+                        continue
+        except Exception:
+            continue
+    if n == 0: raise ValueError("cadempty")
+    d.saveas(out)
+    if not os.path.exists(out) or os.path.getsize(out) < 100: raise ValueError("cadfail")
+
+def dwg_to_dgn(src, out):
+    """DWG -> DXF (LibreDWG) -> DGN v7."""
+    tmp = os.path.join(os.path.dirname(out), "t_dgn.dxf")
+    dwg_to_dxf(src, tmp)
+    dxf_to_dgn(tmp, out)
+
+def dgn_to_dgn(src, out):
+    """DGN V8 -> DGN v7 (MicroStation opens v7 and can Save As V8). V7 input is copied as-is."""
+    import shutil as _sh
+    if _is_v8_dgn(src):
+        tmp = os.path.join(os.path.dirname(out), "t_v87.dxf")
+        dgnv8_to_dxf(src, tmp)
+        dxf_to_dgn(tmp, out)
+    else:
+        _sh.copyfile(src, out)
 
 # ---------- IFC (IfcOpenShell) ----------
 FOOT_TYPES = ["IfcWall", "IfcWallStandardCase", "IfcSlab", "IfcRoof", "IfcColumn", "IfcBeam", "IfcDoor", "IfcWindow",
