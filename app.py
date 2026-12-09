@@ -1,10 +1,18 @@
 import os, tempfile, json, subprocess, shutil, uuid, io, re
-from flask import Flask, request, send_file, jsonify, send_from_directory
+from flask import Flask, request, send_file, jsonify, send_from_directory, session
 from werkzeug.utils import secure_filename
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 30 * 1024 * 1024
+app.secret_key = os.environ.get("SECRET_KEY") or os.urandom(32)
 LO_LOCK = "/tmp/tahwela_lo"
+
+try:
+    import db as dbm
+    dbm.init()
+except Exception:
+    app.logger.exception("accounts db unavailable")
+    dbm = None
 
 ERR = {
  "nofile": ("اختر ملفاً أولاً", "Please choose a file first"),
@@ -21,7 +29,16 @@ ERR = {
  "cadfail": ("تعذّر قراءة ملف الرسم. قد يكون الإصدار غير مدعوم (مثل DGN V8 أو DWG جديد جداً) أو الملف تالف", "Could not read this drawing. The version may be unsupported (for example DGN V8 or a very new DWG) or the file is damaged"),
  "cadempty": ("لم أجد عناصر رسم قابلة للتحويل في الملف", "No convertible drawing elements were found in this file"),
  "cadbig": ("الملف كبير على الاستضافة المجانية (IFC حتى 15 ميجا، ورسومات حتى 300 ألف عنصر)", "File is too large for the free host (IFC up to 15 MB, drawings up to 300k elements)"),
+ "big": ("البيانات أكبر من الحد المسموح", "Data is larger than the allowed limit"),
  "scan": ("هذا الملف ممسوح ضوئياً (صور) ولا يحتوي نصاً، لا يمكن تحويله بدقة", "This PDF looks scanned (images only, no text); it cannot be converted accurately"),
+ "nodb": ("الحسابات غير متاحة حالياً (قاعدة البيانات غير مفعّلة)", "Accounts are unavailable right now (database not enabled)"),
+ "bad": ("البريد الإلكتروني غير صحيح", "Invalid email address"),
+ "short": ("كلمة السر يجب أن تكون 8 أحرف على الأقل", "Password must be at least 8 characters"),
+ "taken": ("هذا البريد مسجل بالفعل. جرّب تسجيل الدخول", "This email is already registered. Try logging in"),
+ "wrong": ("البريد أو كلمة السر غير صحيحة", "Wrong email or password"),
+ "full": ("وصلت لحد السير المحفوظة (10). احذف واحدة أولاً", "Saved CV limit reached (10). Delete one first"),
+ "cap": ("وصلت للحد اليومي للتحويلات (200). جرّب غداً", "Daily conversion limit reached (200). Try again tomorrow"),
+ "login": ("سجّل دخولك أولاً", "Please log in first"),
 }
 def err(code, status=400):
     return jsonify(error=code, ar=ERR[code][0], en=ERR[code][1]), status
@@ -207,13 +224,109 @@ def parse_range(frm, to, n):
     if a < 1 or b < a or a > n: raise ValueError("range")
     return a, min(b, n)
 
-def send_out(out, oe, base, src_size, suffix=""):
+def send_out(out, oe, base, src_size, suffix="", tool=None, fname=None):
     data = io.BytesIO(open(out, "rb").read())
     resp = send_file(data, mimetype=MIME[oe], as_attachment=True, download_name=base + suffix + "." + oe)
     resp.headers["X-Orig-Size"] = str(src_size); resp.headers["X-New-Size"] = str(os.path.getsize(out))
     resp.headers["Access-Control-Expose-Headers"] = "X-Orig-Size, X-New-Size, Content-Disposition"
+    uid = _uid()
+    if uid and tool: dbm.log(uid, tool, fname, src_size, os.path.getsize(out))
     return resp
 
+
+def _uid():
+    return session.get("uid") if dbm and dbm.enabled() else None
+
+@app.post("/api/signup")
+def api_signup():
+    if not (dbm and dbm.enabled()): return err("nodb", 503)
+    d = request.get_json(force=True, silent=True) or {}
+    try:
+        uid, name, problem = dbm.create_user(d.get("email"), d.get("name"), d.get("pw"))
+    except Exception:
+        app.logger.exception("signup failed")
+        return err("fail", 500)
+    if problem: return err(problem, 409 if problem == "taken" else 400)
+    session.clear(); session["uid"] = uid; session["name"] = name; session["email"] = (d.get("email") or "").strip().lower()[:190]
+    return jsonify(ok=True, name=name)
+
+@app.post("/api/login")
+def api_login():
+    if not (dbm and dbm.enabled()): return err("nodb", 503)
+    d = request.get_json(force=True, silent=True) or {}
+    try:
+        r = dbm.verify(d.get("email"), d.get("pw"))
+    except Exception:
+        app.logger.exception("login failed")
+        return err("fail", 500)
+    if not r: return err("wrong", 401)
+    session.clear(); session["uid"], session["name"], session["email"] = r
+    return jsonify(ok=True, name=r[1])
+
+@app.post("/api/logout")
+def api_logout():
+    session.clear()
+    return jsonify(ok=True)
+
+@app.get("/api/me")
+def api_me():
+    uid = _uid()
+    if not uid: return jsonify(logged_in=False, accounts=bool(dbm and dbm.enabled()))
+    return jsonify(logged_in=True, accounts=True, name=session.get("name"), email=session.get("email"))
+
+@app.route("/api/cvs", methods=["GET", "POST"])
+def api_cvs():
+    uid = _uid()
+    if not uid: return err("login", 401)
+    if request.method == "GET":
+        return jsonify(cvs=dbm.list_cvs(uid))
+    d = request.get_json(force=True, silent=True) or {}
+    try:
+        r = dbm.save_cv(uid, d.get("cvname") or (d.get("data") or {}).get("name"), (d.get("data") or {}).get("lang"), d.get("data") or {})
+    except ValueError as e:
+        return err(str(e) if str(e) in ERR else "fail", 400)
+    except Exception:
+        app.logger.exception("save cv failed")
+        return err("fail", 500)
+    if r == "full": return err("full", 400)
+    return jsonify(ok=True, id=r)
+
+@app.route("/api/cvs/<int:cv_id>", methods=["GET", "DELETE"])
+def api_cv_item(cv_id):
+    uid = _uid()
+    if not uid: return err("login", 401)
+    if request.method == "GET":
+        data = dbm.get_cv(uid, cv_id)
+        if data is None: return err("fail", 404)
+        return jsonify(data=data)
+    dbm.delete_cv(uid, cv_id)
+    return jsonify(ok=True)
+
+@app.get("/api/history")
+def api_history():
+    uid = _uid()
+    if not uid: return err("login", 401)
+    return jsonify(history=dbm.list_history(uid))
+
+@app.get("/api/export")
+def api_export():
+    uid = _uid()
+    if not uid: return err("login", 401)
+    data = json.dumps(dbm.export_user(uid), ensure_ascii=False, indent=1)
+    return send_file(io.BytesIO(data.encode()), mimetype="application/json", as_attachment=True, download_name="tahwela-data.json")
+
+@app.get("/api/cv/preview/<tpl>")
+def api_cv_preview(tpl):
+    import cv as cvmod
+    lang = "ar" if request.args.get("lang") == "ar" else "en"
+    tmp = tempfile.mkdtemp(prefix="cvp_")
+    png = os.path.join(tmp, "p.png")
+    try:
+        cvmod.preview_png(tpl, lang, png)
+    except Exception:
+        app.logger.exception("cv preview failed")
+        return err("fail", 500)
+    return send_file(png, mimetype="image/png")
 
 @app.post("/api/cv")
 def api_cv():
@@ -230,10 +343,12 @@ def api_cv():
     tmp = tempfile.mkdtemp()
     out = os.path.join(tmp, "cv.pdf")
     try:
-        cvmod.cv_pdf(d, out)
+        cvmod.cv_pdf(d, out, str(d.get("tpl") or "classic")[:20])
     except Exception:
         return jsonify({"ar": "تعذّر إنشاء السيرة الذاتية", "en": "Could not create the CV"}), 500
     name = (str(d.get("name") or "CV").strip() or "CV")[:60]
+    uid = _uid()
+    if uid: dbm.log(uid, "cv-maker", name + ".pdf", None, os.path.getsize(out))
     return send_file(out, as_attachment=True, download_name=name + ".pdf", mimetype="application/pdf")
 
 @app.post("/api/convert/merge")
@@ -253,7 +368,7 @@ def merge_pdfs():
             except Exception:
                 return err("fail", 422)
         out = os.path.join(wd, "out.pdf"); res.save(out, garbage=3, deflate=True)
-        return send_out(out, "pdf", "merged", total)
+        return send_out(out, "pdf", "merged", total, tool="merge", fname=" + ".join((secure_filename(f.filename) or "file.pdf") for f in fs[:6]))
     finally:
         shutil.rmtree(wd, ignore_errors=True)
 
@@ -273,7 +388,7 @@ def split_pdf():
         res = pymupdf.open(); res.insert_pdf(d, from_page=a - 1, to_page=b - 1)
         out = os.path.join(wd, "out.pdf"); res.save(out, garbage=3, deflate=True)
         base = os.path.splitext(secure_filename(f.filename) or "file")[0]
-        return send_out(out, "pdf", base, os.path.getsize(p), f"-pages-{a}-{b}")
+        return send_out(out, "pdf", base, os.path.getsize(p), f"-pages-{a}-{b}", tool="split", fname=secure_filename(request.files["file"].filename or ""))
     finally:
         shutil.rmtree(wd, ignore_errors=True)
 
@@ -312,7 +427,7 @@ def do_image_to_3d_route():
         else:
             m = trimesh.load(glb, force="mesh"); m.merge_vertices(); m.export(out); del m
         base = os.path.splitext(secure_filename(f.filename) or "model")[0]
-        return send_out(out, fmt, base, os.path.getsize(src))
+        return send_out(out, fmt, base, os.path.getsize(src), tool="image-to-3d", fname=secure_filename(request.files["file"].filename or ""))
     finally:
         shutil.rmtree(wd, ignore_errors=True)
 
@@ -374,6 +489,12 @@ TOOLS.update(ENG_TOOLS)
 @app.post("/api/convert/<tool>")
 def convert(tool):
     if tool not in TOOLS: return err("fail", 404)
+    uid = _uid()
+    if uid:
+        try:
+            if dbm.over_cap(uid): return err("cap", 429)
+        except Exception:
+            pass
     f = request.files.get("file")
     if not f or not f.filename: return err("nofile")
     exts, outext, fn = TOOLS[tool]
@@ -401,6 +522,7 @@ def convert(tool):
         resp.headers["X-Orig-Size"] = str(os.path.getsize(src))
         resp.headers["X-New-Size"] = str(os.path.getsize(out))
         resp.headers["Access-Control-Expose-Headers"] = "X-Orig-Size, X-New-Size, Content-Disposition"
+        if uid: dbm.log(uid, tool, name, os.path.getsize(src), os.path.getsize(out))
         return resp
     finally:
         shutil.rmtree(wd, ignore_errors=True)
