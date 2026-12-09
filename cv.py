@@ -11,9 +11,9 @@ DEJAVU = "/usr/share/fonts/truetype/dejavu"
 
 L = {
     "ar": {"summary": "نبذة", "exp": "الخبرة العملية", "edu": "التعليم", "skills": "المهارات", "langs": "اللغات",
-           "now": "حتى الآن", "dir": "rtl"},
+           "contact": "التواصل", "now": "حتى الآن", "dir": "rtl"},
     "en": {"summary": "Summary", "exp": "Work Experience", "edu": "Education", "skills": "Skills", "langs": "Languages",
-           "now": "Present", "dir": "ltr"},
+           "contact": "Contact", "now": "Present", "dir": "ltr"},
 }
 
 # Original template designs. Each: fonts per lang (regular, bold), accent color,
@@ -151,22 +151,26 @@ def cv_pdf(d, out, tpl_id="classic", photo_path=None):
 SAMPLES = {
     "ar": {"lang": "ar", "name": "سارة محمد أحمد", "title": "مهندسة برمجيات", "email": "sara@example.com",
            "phone": "+971 50 123 4567", "city": "دبي",
-           "summary": "مهندسة برمجيات بخبرة ست سنوات في تطوير تطبيقات الويب وقيادة فرق صغيرة.",
+           "summary": "مهندسة برمجيات بخبرة ست سنوات في تطوير تطبيقات الويب وقيادة فرق صغيرة. أهتم بجودة الكود وتجربة المستخدم، وعملت على منتجات عربية وإنجليزية من الفكرة حتى الإطلاق.",
            "exp": [{"title": "مهندسة برمجيات أولى", "company": "شركة التقنية المتحدة", "from": "2021", "to": "",
-                    "desc": "قيادة تطوير منصة التحويلات وتحسين زمن الاستجابة بنسبة 40٪."},
+                    "desc": "قيادة تطوير منصة التحويلات وتحسين زمن الاستجابة بنسبة 40٪. إدارة فريق من أربعة مطورين ومراجعة الكود ووضع معايير الاختبار والنشر."},
                    {"title": "مطورة ويب", "company": "استوديو الرقم", "from": "2018", "to": "2021",
-                    "desc": "بناء واجهات مستخدم ثنائية اللغة لثلاثة منتجات."}],
-           "edu": [{"degree": "بكالوريوس علوم الحاسب", "school": "جامعة القاهرة", "year": "2018"}],
-           "skills": "بايثون، جافاسكريبت، قواعد البيانات، القيادة", "langs": "العربية، الإنجليزية"},
+                    "desc": "بناء واجهات مستخدم ثنائية اللغة لثلاثة منتجات. تحسين سرعة التحميل الأولي إلى النصف وتطبيق تصميم متجاوب على كل الشاشات."},
+                   {"title": "مطورة مبتدئة", "company": "شركة آفاق للبرمجيات", "from": "2016", "to": "2018",
+                    "desc": "تطوير صفحات تعريفية ولوحات تحكم داخلية وربطها بواجهات برمجية خارجية."}],
+           "edu": [{"degree": "بكالوريوس علوم الحاسب", "school": "جامعة القاهرة", "year": "2016"}],
+           "skills": "بايثون، جافاسكريبت، قواعد البيانات، القيادة، تصميم الواجهات، إدارة الفرق", "langs": "العربية، الإنجليزية"},
     "en": {"lang": "en", "name": "Sara Mohamed Ahmed", "title": "Software Engineer", "email": "sara@example.com",
            "phone": "+971 50 123 4567", "city": "Dubai",
-           "summary": "Software engineer with six years of experience building web applications and leading small teams.",
+           "summary": "Software engineer with six years of experience building web applications and leading small teams. I care about code quality and user experience, and I have shipped Arabic and English products from idea to launch.",
            "exp": [{"title": "Senior Software Engineer", "company": "United Tech Co", "from": "2021", "to": "",
-                    "desc": "Led development of the conversions platform and cut response time by 40%."},
+                    "desc": "Led development of the conversions platform and cut response time by 40%. Managed a team of four developers, ran code reviews, and set testing and release standards."},
                    {"title": "Web Developer", "company": "Digital Studio", "from": "2018", "to": "2021",
-                    "desc": "Built bilingual user interfaces for three products."}],
-           "edu": [{"degree": "BSc Computer Science", "school": "Cairo University", "year": "2018"}],
-           "skills": "Python, JavaScript, Databases, Leadership", "langs": "Arabic, English"},
+                    "desc": "Built bilingual user interfaces for three products. Cut initial load time in half and rolled out responsive design across all screen sizes."},
+                   {"title": "Junior Developer", "company": "Afaq Software", "from": "2016", "to": "2018",
+                    "desc": "Developed marketing pages and internal dashboards and connected them to external APIs."}],
+           "edu": [{"degree": "BSc Computer Science", "school": "Cairo University", "year": "2016"}],
+           "skills": "Python, JavaScript, Databases, Leadership, UI Design, Team Management", "langs": "Arabic, English"},
 }
 
 _preview_cache = {}
@@ -220,6 +224,7 @@ RICH = {
                  "fonts": {"ar": ("NotoSansArabic-Regular.ttf", "NotoSansArabic-Bold.ttf"), "en": ("NotoSans-Regular.ttf", "NotoSans-Bold.ttf")}},
 }
 RICH_IDS = list(RICH)
+SIDEBAR_W = 218  # pt; full-height sidebar column painted by rich_pdf
 
 
 def _tags(items, bg, fg):
@@ -238,29 +243,39 @@ def _rich_html(d, tpl, has_photo):
     a, band, side, ink, muted = tpl["accent"], tpl["band"], tpl["side"], tpl["ink"], tpl["muted"]
     dr = t["dir"]
 
-    photo_td = ('<td width="86" style="width:86pt; padding:0 10pt 0 0;"><img src="photo.png" width="78"/></td>' if has_photo else "")
-    head_cells = ""
-    name_block = (
-        '<h1 style="color:%s; font-size:21pt; margin:0 0 2pt 0;">%s</h1>' % (a, _e(d.get("name"), 90))
-        + ('<div style="font-size:12.5pt; color:%s; margin-bottom:4pt;">%s</div>' % (ink, _e(d.get("title"), 90)) if d.get("title") else "")
-    )
+    def h2(txt, small=False):
+        sz = "11pt" if small else "13.5pt"
+        return ('<h2 style="font-size:%s; color:%s; border-bottom:1pt solid %s; padding-bottom:2pt; margin:13pt 0 6pt 0;">%s</h2>'
+                % (sz, a, a, txt))
+
+    # Sidebar column: photo, name, title, contact, skills, languages. It floats
+    # first in document order, so extracted text starts with the name (ATS-friendly).
+    # Its full-height background is painted on the page by rich_pdf afterwards.
+    sidebar = []
+    if has_photo:
+        sidebar.append('<p style="text-align:center; margin:14pt 0 4pt 0;"><img src="photo.png" width="100"/></p>')
+    sidebar.append('<h1 style="font-size:16.5pt; color:%s; text-align:center; margin:6pt 0 1pt 0;">%s</h1>' % (a, _e(d.get("name"), 90)))
+    if d.get("title"):
+        sidebar.append('<p style="font-size:10.5pt; color:%s; text-align:center; margin:0 0 4pt 0;">%s</p>' % (ink, _e(d.get("title"), 90)))
     contact = [x for x in (("✉", d.get("email")), ("☎", d.get("phone")), ("⌂", d.get("city"))) if x[1]]
     if contact:
-        name_block += '<div style="font-size:9pt; color:%s;">%s</div>' % (
-            muted, _e("   ".join("%s %s" % (ic, v) for ic, v in contact), 220))
-    if lang == "ar":
-        head_cells = ('<td style="vertical-align:middle; padding:0 0 0 10pt;">%s</td>' % name_block) + photo_td
-    else:
-        head_cells = photo_td + ('<td style="vertical-align:middle; padding:0 0 0 10pt;">%s</td>' % name_block)
-    header = ('<div style="background-color:%s; padding:14pt 16pt; margin-bottom:12pt;">'
-              '<table width="100%%" dir="ltr"><tr>%s</tr></table></div>') % (band, head_cells)
+        sidebar.append(h2(t["contact"], small=True))
+        for ic, v in contact:
+            sidebar.append('<p style="font-size:8.5pt; color:%s; margin:2pt 0;"><span style="font-family:ic; color:%s;">%s</span> %s</p>'
+                           % (ink, a, ic, _e(v, 60)))
+    skills = _split_list(d.get("skills"), 12)
+    if skills:
+        sidebar.append(h2(t["skills"], small=True))
+        sidebar.append('<p style="line-height:2.1;">%s</p>' % _tags(skills, a, "#ffffff"))
+    langs = _split_list(d.get("langs"), 6)
+    if langs:
+        sidebar.append(h2(t["langs"], small=True))
+        sidebar.append('<p style="line-height:2.1;">%s</p>' % _tags(langs, a, "#ffffff"))
 
-    def h2(txt):
-        return '<h2 style="font-size:12pt; color:%s; border-bottom:1pt solid %s; padding-bottom:2pt; margin:10pt 0 5pt 0;">%s</h2>' % (a, a, txt)
-
+    # Main column: summary, experience, education.
     main = []
     if d.get("summary"):
-        main.append(h2(t["summary"]) + '<p style="font-size:10pt; color:%s;">%s</p>' % (ink, _e(d.get("summary"), 1500)))
+        main.append(h2(t["summary"]) + '<p style="font-size:10.5pt; color:%s;">%s</p>' % (ink, _e(d.get("summary"), 1500)))
     exp = (d.get("exp") or [])[:10]
     if exp:
         main.append(h2(t["exp"]))
@@ -268,43 +283,26 @@ def _rich_html(d, tpl, has_photo):
             head = " • ".join(x for x in (_clip(j.get("title"), 90), _clip(j.get("company"), 90)) if x)
             frm, to = _clip(j.get("from"), 20), _clip(j.get("to"), 20) or t["now"]
             dates = " - ".join(x for x in (frm, to) if x)
-            main.append('<div style="margin-bottom:6pt;"><b style="color:%s;">%s</b> <span style="color:%s; font-size:9pt;">%s</span>' % (ink, _e(head), muted, _e(dates)))
+            main.append('<div style="margin-bottom:12pt;"><b style="color:%s; font-size:11pt;">%s</b> <span style="color:%s; font-size:9pt;">%s</span>' % (ink, _e(head), muted, _e(dates)))
             if j.get("desc"):
-                main.append('<p style="font-size:10pt; color:%s; margin:1pt 0;">%s</p>' % (ink, _e(j.get("desc"), 1200)))
+                main.append('<p style="font-size:10.5pt; color:%s; margin:2pt 0;">%s</p>' % (ink, _e(j.get("desc"), 1200)))
             main.append("</div>")
     edu = (d.get("edu") or [])[:6]
     if edu:
         main.append(h2(t["edu"]))
         for j in edu:
             line = " • ".join(x for x in (_clip(j.get("degree"), 90), _clip(j.get("school"), 90)) if x)
-            main.append('<div style="margin-bottom:4pt;"><b style="color:%s;">%s</b> <span style="color:%s; font-size:9pt;">%s</span></div>'
+            main.append('<div style="margin-bottom:6pt;"><b style="color:%s;">%s</b> <span style="color:%s; font-size:9pt;">%s</span></div>'
                         % (ink, _e(line), muted, _e(_clip(j.get("year"), 20))))
 
-    sidebar = []
-    skills = _split_list(d.get("skills"), 15)
-    if skills:
-        sidebar.append(h2(t["skills"]))
-        sidebar.append('<p style="line-height:1.9;">%s</p>' % _tags(skills, band, a))
-    langs = _split_list(d.get("langs"), 8)
-    if langs:
-        sidebar.append(h2(t["langs"]))
-        sidebar.append('<p style="line-height:1.9;">%s</p>' % _tags(langs, band, a))
-    if not sidebar:
-        sidebar.append('<p style="color:%s; font-size:9pt;"> </p>' % muted)
-
-    # Two-column layout via float: MuPDF Story cannot split a tall two-cell
-    # table row, which produced an empty first page. Sidebar floats first in
-    # document order (its text extracts first after the header; acceptable),
-    # main content wraps beside it via a margin.
-    if lang == "ar":
-        side_fl, main_m = "right", "margin-right:34%;"
-    else:
-        side_fl, main_m = "left", "margin-left:34%;"
-    side_div = ('<div style="float:%s; width:31%%; background-color:%s; padding:10pt;">%s</div>'
-                % (side_fl, side, "".join(sidebar)))
-    main_div = '<div style="%s padding:0 10pt;">%s</div>' % (main_m, "".join(main))
-    body = side_div + main_div
-    return '<div dir="%s">%s%s</div>' % (dr, header, body), lang
+    # Two independent columns rendered as separate stories into separate page
+    # rects by rich_pdf (MuPDF Story does not flow block content beside floats,
+    # and tall two-cell tables fail to split). Sidebar is placed first so the
+    # extracted text order is: name, title, contact, skills, languages, then
+    # summary, experience, education.
+    side_div = '<div dir="%s" style="padding:0 13pt;">%s</div>' % (dr, "".join(sidebar))
+    main_div = '<div dir="%s" style="padding:26pt 26pt 0 26pt;">%s</div>' % (dr, "".join(main))
+    return side_div, main_div, lang
 
 
 def _rich_css(tpl, lang):
@@ -313,7 +311,7 @@ def _rich_css(tpl, lang):
     @font-face {font-family: cv; src: url(%s);}
     @font-face {font-family: cv; font-weight: bold; src: url(%s);}
     @font-face {font-family: ic; src: url(DejaVuSans.ttf);}
-    * {font-family: cv, ic; font-size: 10pt; color: %s; line-height: 1.5;}
+    * {font-family: cv, ic; font-size: 10pt; color: %s; line-height: 1.6;}
     p {margin: 2pt 0;}
     table {border-collapse: collapse;}
     """ % (reg, bold, tpl["ink"])
@@ -353,19 +351,38 @@ def rich_pdf(d, out, tpl_id, photo_path=None):
             has_photo = True
         except Exception:
             has_photo = False
-    body, lang = _rich_html(d, tpl, has_photo)
-    story = pymupdf.Story(html=body, user_css=_rich_css(tpl, lang), archive=pymupdf.Archive(archdir))
+    side_html, main_html, lang = _rich_html(d, tpl, has_photo)
     W, Hh = pymupdf.paper_size("a4")
+    if lang == "ar":
+        side_rect = pymupdf.Rect(W - SIDEBAR_W, 0, W, Hh)
+        main_rect = pymupdf.Rect(0, 0, W - SIDEBAR_W, Hh)
+    else:
+        side_rect = pymupdf.Rect(0, 0, SIDEBAR_W, Hh)
+        main_rect = pymupdf.Rect(SIDEBAR_W, 0, W, Hh)
+    css = _rich_css(tpl, lang)
+    arch = pymupdf.Archive(archdir)
+    side_story = pymupdf.Story(html=side_html, user_css=css, archive=arch)
+    main_story = pymupdf.Story(html=main_html, user_css=css, archive=arch)
     writer = pymupdf.DocumentWriter(out)
-    while True:
+    more_s, more_m = 1, 1
+    while more_s or more_m:
         dev = writer.begin_page(pymupdf.Rect(0, 0, W, Hh))
-        more, _ = story.place(pymupdf.Rect(0, 0, W, Hh))
-        story.draw(dev)
+        if more_s:
+            more_s, _ = side_story.place(side_rect)
+            side_story.draw(dev)
+        if more_m:
+            more_m, _ = main_story.place(main_rect)
+            main_story.draw(dev)
         writer.end_page()
-        if not more:
-            break
     writer.close()
+    # Paint the full-height sidebar column beneath the text on every page.
     doc = pymupdf.open(out)
+    band_rgb = tuple(int(tpl["band"].lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    for pg in doc:
+        h = pg.rect.height
+        r = (pymupdf.Rect(0, 0, SIDEBAR_W, h) if lang == "en"
+             else pymupdf.Rect(pg.rect.width - SIDEBAR_W, 0, pg.rect.width, h))
+        pg.draw_rect(r, color=None, fill=band_rgb, overlay=False)
     try:
         doc.subset_fonts()
     except Exception:
