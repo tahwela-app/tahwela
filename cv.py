@@ -175,10 +175,13 @@ _preview_cache = {}
 def preview_png(tpl_id, lang, out):
     """First-page preview image of a sample CV for the template picker."""
     import tempfile
-    key = (tpl_id if tpl_id in TEMPLATES else "classic", "ar" if lang == "ar" else "en")
+    key = (tpl_id if (tpl_id in TEMPLATES or tpl_id in RICH) else "classic", "ar" if lang == "ar" else "en")
     if key in _preview_cache:
         with open(_preview_cache[key], "rb") as f:
-            return f.read()
+            data = f.read()
+        with open(out, "wb") as f:
+            f.write(data)
+        return data
     tmp = tempfile.mkdtemp(prefix="cvp_")
     pdf = os.path.join(tmp, "p.pdf")
     photo = None
