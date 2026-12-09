@@ -501,6 +501,7 @@ def dgn_to_dwg(src, out):
     tmp = os.path.join(os.path.dirname(out), "t_hi.dxf")
     dgn_to_dxf(src, tmp)
     dxf_to_dwg(tmp, out)
+    _merge_report_files(tmp + ".report.json", out)
 
 # ---------- DGN V8 high-fidelity DXF writer ----------
 _DGN2INSUNITS = {"m": 6, "mm": 4, "cm": 5, "km": 8, "in": 1, "ft": 2, "mi": 3, "yd": 10, "u": 0}
@@ -539,6 +540,38 @@ def _san_layer(name):
     s = _re.sub(r'[<>/\\":;?*|=,`]', "_", str(name or "")).strip() or "0"
     return s[:120]
 
+# ---------- conversion report: entity counts shown with the download ----------
+def _new_report():
+    return {"read": {}, "skipped": {}, "notes": {}}
+
+def _rep_add(rep, sec, key):
+    d = rep[sec]
+    d[key] = d.get(key, 0) + 1
+
+def _write_report(out, rep):
+    try:
+        rep = {k: v for k, v in rep.items() if v}
+        if rep:
+            with open(out + ".report.json", "w", encoding="utf-8") as f:
+                json.dump(rep, f)
+    except Exception:
+        pass
+
+def _merge_report_files(prev, out):
+    """Chained converters: keep the source stage's read counts, sum skips/notes from all stages."""
+    try:
+        a = json.load(open(prev, encoding="utf-8")) if os.path.exists(prev) else {}
+        b = json.load(open(out + ".report.json", encoding="utf-8")) if os.path.exists(out + ".report.json") else {}
+        if not a and not b: return
+        m = {"read": dict(a.get("read") or b.get("read") or {}), "skipped": {}, "notes": {}}
+        for r in (a, b):
+            for sec in ("skipped", "notes"):
+                for k, v in (r.get(sec) or {}).items():
+                    m[sec][k] = m[sec].get(k, 0) + v
+        _write_report(out, m)
+    except Exception:
+        pass
+
 def dgnv8_to_dxf(src, out, max_entities=300000):
     """DGN V8 -> DXF R2010 with maximum fidelity: 3D kept, level names as layers, true colors
     from the file's color table (or the standard MicroStation palette), line weights, the 8
@@ -553,6 +586,7 @@ def dgnv8_to_dxf(src, out, max_entities=300000):
     if not hasattr(doc, "models"):
         raise ValueError("cadfail")
     ct = getattr(doc, "color_table", None)
+    rep = _new_report()
     lvl_by_id = {}
     try:
         for l in doc.levels:
@@ -607,6 +641,11 @@ def dgnv8_to_dxf(src, out, max_entities=300000):
             n[0] += 1
             if n[0] > max_entities: raise ValueError("cadbig")
             t = e.dxftype(); dd = e.data
+            _rep_add(rep, "read", t)
+            try:
+                if getattr(e.common, "dimension", None): _rep_add(rep, "notes", "DIMENSION_DATA_LOST")
+            except Exception:
+                pass
             try:
                 at = elem_attribs(e)
                 def off(p):
@@ -625,7 +664,7 @@ def dgnv8_to_dxf(src, out, max_entities=300000):
                     c = off(dd.center)
                     a = dd.primary_axis_master or 0.0; b = dd.secondary_axis_master or 0.0
                     rot = _m.radians(dd.rotation_degrees or 0.0)
-                    if a <= 0 or b <= 0: continue
+                    if a <= 0 or b <= 0: _rep_add(rep, "skipped", "DEGENERATE_CURVE"); continue
                     if b > a:  # DGN primary axis can be the minor one; DXF needs major first
                         a, b = b, a
                         rot += _m.pi / 2
@@ -691,6 +730,7 @@ def dgnv8_to_dxf(src, out, max_entities=300000):
                                     break
                         if not exploded:  # definition lives in an external cell library: keep at least the anchor
                             ms.add_point((o[0], o[1], o[2]), dxfattribs=at)
+                            _rep_add(rep, "skipped", "SHARED_CELL_EXT_DEF")
                 elif t in ("COMPLEX_CHAIN", "COMPLEX_SHAPE", "TEXT_NODE"):
                     if depth < 8:
                         emit(list(model.children(e)), model, ms, base, tf2d, depth + 1, n)
@@ -704,9 +744,12 @@ def dgnv8_to_dxf(src, out, max_entities=300000):
                             an = getattr(cd, "anchor", None) if cd else None
                             if an is not None: pts.append(off(an))
                     poly(ms, pts, False, at)
+                else:  # element kinds ezdgn does not decode (hatch, multi-line, reference, ...): counted as skipped
+                    _rep_add(rep, "skipped", t)
             except ValueError:
                 raise
             except Exception:
+                _rep_add(rep, "skipped", t + "_FAILED")
                 continue
     total = [0]
     for model in doc.models:
@@ -719,6 +762,7 @@ def dgnv8_to_dxf(src, out, max_entities=300000):
         emit(list(model.entities), model, msp, (0.0, 0.0, 0.0), None, 0, total)
     if total[0] == 0: raise ValueError("cadempty")
     d.saveas(out)
+    _write_report(out, rep)
 
 def dgn_to_dxf(src, out):
     """DGN -> DXF. V8 via the high-fidelity writer; V7 via the GDAL feature path."""
@@ -726,7 +770,12 @@ def dgn_to_dxf(src, out):
         dgnv8_to_dxf(src, out)
     else:
         feats = read_gis(src)
+        rep = _new_report()
+        for g, _p in feats:
+            try: _rep_add(rep, "read", getattr(g, "geom_type", None) or "UNKNOWN")
+            except Exception: pass
         _feats_to_dxf(feats, out, dxfversion="R2010")
+        _write_report(out, rep)
 
 _ACI2DGN = {0: 0, 1: 3, 2: 4, 3: 2, 4: 6, 5: 1, 6: 5, 7: 0}
 def _dxf_to_dgn_impl(src, out, max_entities=300000):
@@ -736,6 +785,7 @@ def _dxf_to_dgn_impl(src, out, max_entities=300000):
     exist in any free component; MicroStation opens V7 and can Save As V8."""
     import ezdgn, math as _m
     edoc = _open_dxf(src)
+    rep = _new_report()
     d = ezdgn.new()
     ms = d.modelspace()
     lvlmap = {}
@@ -782,29 +832,42 @@ def _dxf_to_dgn_impl(src, out, max_entities=300000):
             try: yield next(it)
             except StopIteration: return
             except Exception: continue  # entity failed to load (ACIS/proxy data): skip
+    def zchk(*vals):
+        for v in vals:
+            try:
+                if abs(float(v)) > 1e-9: _rep_add(rep, "notes", "Z_FLATTENED"); return
+            except Exception:
+                pass
     for e in _safe_entities():
         n += 1
         if n > max_entities: raise ValueError("cadbig")
         t = e.dxftype()
+        _rep_add(rep, "read", t)
         try:
             if t == "LINE":
                 s, en = e.dxf.start, e.dxf.end
+                zchk(s.z, en.z)
                 ms.add_line((s.x, s.y), (en.x, en.y), dgnattribs=attrs(e))
             elif t == "LWPOLYLINE":
+                zchk(getattr(e.dxf, "elevation", 0.0) or 0.0)
                 pts = [(p[0], p[1]) for p in e.get_points("xy")]
                 if len(pts) >= 2: chunked_write(pts, e.closed, attrs(e))
             elif t == "POLYLINE":
+                zchk(*[v.dxf.location.z for v in e.vertices])
                 pts = [(v.dxf.location.x, v.dxf.location.y) for v in e.vertices]
                 if len(pts) >= 2: chunked_write(pts, e.is_closed, attrs(e))
             elif t == "CIRCLE":
+                zchk(e.dxf.center.z)
                 ms.add_circle((e.dxf.center.x, e.dxf.center.y), e.dxf.radius, dgnattribs=attrs(e))
             elif t == "ARC":
                 c = e.dxf.center
+                zchk(c.z)
                 sweep = (e.dxf.end_angle - e.dxf.start_angle) % 360.0 or 360.0
                 ms.add_arc((c.x, c.y), e.dxf.radius, e.dxf.radius, start_angle=e.dxf.start_angle,
                            sweep_angle=sweep, dgnattribs=attrs(e))
             elif t == "ELLIPSE":
                 c = e.dxf.center; mj = e.dxf.major_axis
+                zchk(c.z)
                 a = _m.hypot(mj[0], mj[1]); b = a * e.dxf.ratio
                 rot = _m.degrees(_m.atan2(mj[1], mj[0]))
                 sp, ep = e.dxf.start_param, e.dxf.end_param
@@ -820,6 +883,7 @@ def _dxf_to_dgn_impl(src, out, max_entities=300000):
                     ms.add_line_string(pts, dgnattribs=attrs(e))
             elif t == "POINT":
                 p = e.dxf.location
+                zchk(p.z)
                 ms.add_line_string([(p.x, p.y), (p.x, p.y)], dgnattribs=attrs(e))  # v7 has no plain point: degenerate segment
             elif t == "SPLINE":
                 try: pts = [(p[0], p[1]) for p in e.flattening(0.1)]
@@ -829,6 +893,7 @@ def _dxf_to_dgn_impl(src, out, max_entities=300000):
                 txt = e.dxf.text if t == "TEXT" else e.plain_text()
                 if not str(txt).strip(): continue
                 ins = e.dxf.insert
+                zchk(ins.z)
                 h = getattr(e.dxf, "height", 1.0) or 1.0
                 rot = getattr(e.dxf, "rotation", 0.0) or 0.0
                 ms.add_text(str(txt)[:255], (ins.x, ins.y), height=h, rotation=rot,
@@ -846,12 +911,19 @@ def _dxf_to_dgn_impl(src, out, max_entities=300000):
                                    else [(v.dxf.location.x, v.dxf.location.y) for v in ve.vertices])
                             closed = ve.closed if vt == "LWPOLYLINE" else ve.is_closed
                             if len(pts) >= 2: chunked_write(pts, closed, attrs(ve))
+                        else:
+                            _rep_add(rep, "skipped", "IN_BLOCK_" + vt)
                     except Exception:
+                        _rep_add(rep, "skipped", "IN_BLOCK_FAILED")
                         continue
+            else:
+                _rep_add(rep, "skipped", t)
         except Exception:
+            _rep_add(rep, "skipped", t + "_FAILED")
             continue
     if len(ms) == 0: raise ValueError("cadempty")
     d.saveas(out)
+    _write_report(out, rep)
     if not os.path.exists(out) or os.path.getsize(out) < 100: raise ValueError("cadfail")
 
 def dwg_to_dgn(src, out):
@@ -867,6 +939,7 @@ def dgn_to_dgn(src, out):
         tmp = os.path.join(os.path.dirname(out), "t_v87.dxf")
         dgnv8_to_dxf(src, tmp)
         dxf_to_dgn(tmp, out)
+        _merge_report_files(tmp + ".report.json", out)
     else:
         _sh.copyfile(src, out)
 
